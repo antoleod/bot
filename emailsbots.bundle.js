@@ -6084,6 +6084,7 @@ Asset tag: ${item.equipmentAssetTag}`;
     customLinks: [],
     buttonColors: {},
     buttonOpacity: 1,
+    launcherScale: 110,
     cannedPhrases: []
   });
   var OFFICE_PRESETS = {
@@ -6271,6 +6272,7 @@ Asset tag: ${item.equipmentAssetTag}`;
       customLinks: sanitizeCustomLinks(merged.customLinks),
       buttonColors: sanitizeButtonColors(merged.buttonColors),
       buttonOpacity: Math.min(1, Math.max(0, Number(merged.buttonOpacity) || defaults.buttonOpacity)),
+      launcherScale: Math.min(150, Math.max(80, Math.round((Number(merged.launcherScale) || defaults.launcherScale) / 5) * 5)),
       cannedPhrases: sanitizeCannedPhrases(merged.cannedPhrases)
     };
   }
