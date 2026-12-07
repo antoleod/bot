@@ -41477,7 +41477,7 @@ ${text3}` : text3;
     });
     return `/api/now/table/${table2}?${params.toString()}`;
   }
-  async function fetchRows({ rootWindow, fetchImpl, table: table2, query }) {
+  async function fetchRows({ rootWindow, fetchImpl, table: table2, query, sessionManager }) {
     const token = getUserToken2(rootWindow);
     const headers = { Accept: "application/json" };
     if (token) headers["X-UserToken"] = token;
@@ -41486,8 +41486,10 @@ ${text3}` : text3;
       credentials: "same-origin",
       headers
     });
+    sessionManager?.observeResponse(response);
     if (!response?.ok) throw new Error(`${table2} assigned-work fetch failed: ${response?.status || "unknown"}`);
     const json = await response.json();
+    if (Array.isArray(json?.result)) sessionManager?.observeAuthenticated();
     return (Array.isArray(json?.result) ? json.result : []).map((raw) => ({
       table: table2,
       sysId: serviceNowValue(raw?.sys_id),
@@ -41637,6 +41639,7 @@ ${text3}` : text3;
     state,
     logger,
     fetchImpl = null,
+    sessionManager = null,
     intervalMs = WATCH_INTERVAL_MS,
     initialDelayMs = INITIAL_DELAY_MS
   } = {}) {
@@ -41657,11 +41660,12 @@ ${text3}` : text3;
     async function scan(reason = "interval") {
       if (stopped || scanInFlight) return { ok: false, kind: stopped ? "stopped" : "in-flight" };
       if (rootWindow?.navigator?.onLine === false) return { ok: true, kind: "offline-skip" };
+      if (sessionManager?.inspectSurface() === "AUTH_REQUIRED") return { ok: false, kind: "auth-required" };
       scanInFlight = true;
       try {
         const tableResults = await Promise.all(TABLES3.map(async (def) => {
           try {
-            const rows2 = await fetchRows({ rootWindow, fetchImpl: fetcher, ...def });
+            const rows2 = await fetchRows({ rootWindow, fetchImpl: fetcher, sessionManager, ...def });
             return { ok: true, table: def.table, rows: rows2 };
           } catch (error2) {
             logger?.warn?.("assigned-work:table-fetch-failed", {
