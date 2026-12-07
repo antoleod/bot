@@ -13462,6 +13462,24 @@ ${value2}` : value2;
     }
     return `<div class="sn-ep-editable-wrap" draggable="true" data-button-id="${escapeHtml(buttonId)}">${actionButton}${editOverlay}</div>`;
   }
+  var QUICK_WRITE_GLYPHS = {
+    mail: ["#2563eb", '<rect x="2" y="5" width="16" height="12" rx="2"/><path d="m2 7 8 6 8-6M6 2h8"/>'],
+    first: ["#d97706", '<path d="M10 2 19 17H1L10 2zM10 7v4M10 14h.01"/>'],
+    second: ["#dc2626", '<path d="M10 2 19 17H1L10 2zM7 8h4l-4 5h4"/>'],
+    third: ["#b91c1c", '<path d="M10 2 19 17H1L10 2zM7 7h5l-3 3h3v3H7"/>'],
+    access: ["#059669", '<path d="M10 2 3 5v5c0 4 3 7 7 8 4-1 7-4 7-8V5l-7-3zM6 10l3 3 5-6"/>'],
+    info: ["#0284c7", '<circle cx="10" cy="10" r="8"/><path d="M10 9v5M10 6h.01"/>'],
+    calendar: ["#7c3aed", '<rect x="3" y="5" width="14" height="12" rx="2"/><path d="M6 2v5M14 2v5M3 9h14m-8 4 2 2 3-3"/>'],
+    device: ["#0f766e", '<rect x="2" y="3" width="16" height="11" rx="2"/><path d="M10 14v4M6 18h8"/>'],
+    follow: ["#6366f1", '<path d="M4 8a6 6 0 1 1 1 7M4 3v5h5M10 6v4l3 2"/>'],
+    note: ["#0f766e", '<path d="M4 2h8l4 4v12H4zM12 2v5h4M7 10h6M7 13h6"/>']
+  };
+  function quickWriteGlyph(template) {
+    const key = String((template.id || "") + " " + (template.label || "")).toLowerCase().replace(/[_-]/g, " ");
+    const kind = /(?:3rd|third|strike 3|3 strike)/.test(key) ? "third" : /(?:2nd|second|strike 2|2 strike)/.test(key) ? "second" : /(?:1st|first|strike 1|1 strike)/.test(key) ? "first" : /outlook|email|mailbox/.test(key) ? "mail" : /access|password|unlock|account/.test(key) ? "access" : /information|details|clarification/.test(key) ? "info" : /appointment|meeting|calendar/.test(key) ? "calendar" : /equipment|device|laptop|computer|hardware/.test(key) ? "device" : /follow up|reminder|pending/.test(key) ? "follow" : "note";
+    const [color, paths] = QUICK_WRITE_GLYPHS[kind];
+    return `<span class="sn-ep__icon sn-ep__semantic-glyph" style="--quick-glyph-color:${color}"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg></span>`;
+  }
   function renderLauncherActions(rootWindow, context, draftLabel, calendarReady, hiddenButtons = [], buttonColors = {}, editMode = false, topWorkNoteTemplates = []) {
     const order = loadAssistantButtonOrder(rootWindow);
     const hidden = Array.isArray(hiddenButtons) ? hiddenButtons : [];
@@ -13487,12 +13505,12 @@ ${value2}` : value2;
         if (buttonId === LAUNCHER_BUTTON_IDS.openWorkNotes) {
           const workNotesBtn = renderLauncherButton(buttonId, { draftLabel, calendarReady, context, buttonColor: colors[buttonId] || "", editMode });
           const boltBtn = `<button type="button" class="sn-ep__action sn-ep__action--mini-bolt sn-ep__action--work-notes" data-action="generate-menu-toggle" title="Quick write / generate" aria-haspopup="menu" aria-expanded="false"><span class="sn-ep__icon">${ICON.draft}</span></button>`;
-          const quickWriteItems = Array.isArray(topWorkNoteTemplates) && topWorkNoteTemplates.length ? [`<div class="sn-ep__generate-section-label">Quick write</div>`, ...topWorkNoteTemplates.map((t) => `<button type="button" class="sn-ep__generate-item sn-ep__generate-item--template" data-action="quick-write-work-note" data-template-id="${escapeHtml(t.id)}" title="${escapeHtml(t.label)}"><span class="sn-ep__icon">${ICON.notes}</span><span>${escapeHtml(t.label)}</span></button>`), `<div class="sn-ep__generate-divider"></div>`, `<div class="sn-ep__generate-section-label">AI generate</div>`].join("") : "";
+          const quickWriteItems = Array.isArray(topWorkNoteTemplates) && topWorkNoteTemplates.length ? [`<div class="sn-ep__generate-section-label">Quick write</div>`, ...topWorkNoteTemplates.map((t) => `<button type="button" class="sn-ep__generate-item sn-ep__generate-item--template" data-action="quick-write-work-note" data-template-id="${escapeHtml(t.id)}" title="${escapeHtml(t.label)}">${quickWriteGlyph(t)}<span>${escapeHtml(t.label)}</span></button>`), `<div class="sn-ep__generate-divider"></div>`, `<div class="sn-ep__generate-section-label">AI generate</div>`].join("") : "";
           const generateItems = [
             { action: LAUNCHER_BUTTON_IDS.generateEmailDraft, icon: ICON.emailGenerate, label: "Generate Email Draft" },
             { action: LAUNCHER_BUTTON_IDS.generateCloseNotes, icon: ICON.closeGenerate, label: "Generate Close Notes" },
             { action: LAUNCHER_BUTTON_IDS.generateWorkNotes, icon: ICON.workGenerate, label: "Generate Work Notes" }
-          ].map((item) => `<button type="button" class="sn-ep__generate-item" data-action="${escapeHtml(item.action)}" title="${escapeHtml(item.label)}"><span class="sn-ep__icon">${item.icon}</span><span>${escapeHtml(item.label)}</span></button>`).join("");
+          ].map((item) => `<button type="button" class="sn-ep__generate-item" data-action="${escapeHtml(item.action)}" title="${escapeHtml(item.label)}"><span class="sn-ep__icon sn-ep__semantic-glyph">${item.icon}</span><span>${escapeHtml(item.label)}</span></button>`).join("");
           return `<div class="sn-ep__action-row">${workNotesBtn}${boltBtn}</div><div class="sn-ep__generate-menu" data-generate-menu>${quickWriteItems}${generateItems}</div>`;
         }
         if (buttonId === LAUNCHER_BUTTON_IDS.quickDraft) {
