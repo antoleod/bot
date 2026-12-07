@@ -42031,17 +42031,18 @@ ${text3}` : text3;
     const settings = loadSettings(rootWindow, logger);
     logger.info("settings loaded", { valid: hasRequiredSettings(settings) });
     const state = createState(settings);
-    const bootstrap = createBootstrap({
-      rootWindow,
-      state,
-      logger
-    });
-    const releaseAccessibilityGuards = installAccessibilityGuards(rootWindow);
+    let bootstrap;
     const sessionManager = createSessionManager({
       rootWindow,
       logger,
+      onTransition: (next) => {
+        state.ui.sessionStatus = next;
+        bootstrap?.scheduleRecovery("session-state-changed", 0);
+      },
       notify: (message) => showToast(state.host?.document || rootWindow.document, { message, tone: "info", duration: 1e4 })
     });
+    bootstrap = createBootstrap({ rootWindow, state, logger, sessionManager });
+    const releaseAccessibilityGuards = installAccessibilityGuards(rootWindow);
     const releaseAssignedWorkWatcher = installAssignedWorkWatcher({ rootWindow, state, logger, sessionManager });
     const releaseNotificationSettingsControl = installNotificationSettingsControl({ rootWindow, logger });
     function destroy(reason = "destroy") {
