@@ -41445,12 +41445,16 @@ ${text3}` : text3;
     let stopped = false;
     let nativeDialog = null;
     let pending = false;
+    let loginRequested = false;
+    let lastSurface = { login: false, expired: null, warning: null };
+    let inspectTimer = null;
     const observers = /* @__PURE__ */ new Map();
     const frameListeners = /* @__PURE__ */ new Map();
     function setStatus(next, reason) {
       if (stopped || status === next) return status;
       const previous = status;
       status = next;
+      if (next === "ACTIVE") loginRequested = false;
       logger?.info?.("session:transition", { previous, state: next, reason });
       if (next === "AUTH_REQUIRED" && !nativeDialog) {
         notify("ServiceNow session requires sign-in. Save any unsaved work before reconnecting.");
@@ -41568,6 +41572,7 @@ ${text3}` : text3;
       if (stopped) return status;
       const { login, expired, warning, roots } = readSurface();
       syncObservers2(roots);
+      lastSurface = { login, expired, warning };
       nativeDialog = expired || warning;
       if (expired || login) return setStatus("AUTH_REQUIRED", expired ? "native-session-expired" : "login-surface");
       if (warning) return setStatus("TIMEOUT_WARNING", "native-session-warning");
@@ -41577,10 +41582,13 @@ ${text3}` : text3;
     function scheduleInspect() {
       if (stopped || pending) return;
       pending = true;
-      Promise.resolve().then(() => {
+      const run = () => {
+        inspectTimer = null;
         pending = false;
         if (!stopped) inspectSurface();
-      });
+      };
+      if (typeof rootWindow?.setTimeout === "function") inspectTimer = rootWindow.setTimeout(run, 250);
+      else Promise.resolve().then(run);
     }
     function observeResponse(response) {
       if (stopped || !response) return status;
@@ -41591,14 +41599,13 @@ ${text3}` : text3;
     function observeAuthenticated() {
       if (stopped) return status;
       inspectSurface();
-      if (nativeDialog || readSurface().login) return status;
+      if (nativeDialog || lastSurface.login) return status;
       return setStatus("ACTIVE", "authenticated-data-read");
     }
     function isLoginVisible() {
       if (stopped) return false;
       inspectSurface();
-      const surface = readSurface();
-      return Boolean(surface.login || surface.expired);
+      return Boolean(lastSurface.login || lastSurface.expired);
     }
     rootWindow?.addEventListener?.("focus", inspectSurface);
     rootWindow?.document?.addEventListener?.("visibilitychange", inspectSurface);
@@ -41608,6 +41615,25 @@ ${text3}` : text3;
       observeResponse,
       observeAuthenticated,
       isLoginVisible,
+      // Call only from an explicit user interaction. Do not start silent SSO.
+      requestReauthentication() {
+        if (stopped) return { ok: false, reason: "stopped" };
+        inspectSurface();
+        if (loginRequested) return { ok: false, reason: "already-requested" };
+        if (status !== "AUTH_REQUIRED") return { ok: false, reason: "not-required" };
+        const dialog = lastSurface.expired;
+        const button = Array.from(dialog?.querySelectorAll?.('button, a, input[type="button"], input[type="submit"], [role="button"]') || []).find((node) => visible(node) && !node.disabled && node.getAttribute?.("aria-disabled") !== "true" && /^(?:log in|login|sign in)$/i.test(String(node.textContent || node.value || "").trim()));
+        if (!button || typeof button.click !== "function") return { ok: false, reason: "use-native-login" };
+        loginRequested = true;
+        try {
+          button.click();
+          logger?.info?.("session:reauthentication-requested", { via: "native-login" });
+          return { ok: true, reason: "native-login" };
+        } catch {
+          loginRequested = false;
+          return { ok: false, reason: "native-login-failed" };
+        }
+      },
       isTimeoutWarningVisible() {
         inspectSurface();
         return status === "TIMEOUT_WARNING";
@@ -41617,6 +41643,7 @@ ${text3}` : text3;
       },
       destroy() {
         stopped = true;
+        if (inspectTimer !== null) rootWindow?.clearTimeout?.(inspectTimer);
         for (const observer of observers.values()) observer.disconnect();
         observers.clear();
         for (const [frame, listener] of frameListeners) frame.removeEventListener?.("load", listener);
