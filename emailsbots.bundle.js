@@ -13778,6 +13778,7 @@ ${value2}` : value2;
         <div class="sn-ep__header">
           <div class="sn-ep__header-main">
             <div class="sn-ep__title">SN Assistant${slaWarn ? ' <span class="sn-ep__sla-badge" title="Due date reached or overdue">SLA</span>' : ""}</div>
+            ${state.ui.sessionStatus === "AUTH_REQUIRED" ? '<div role="status" style="font-size:11px;color:var(--ep-red);white-space:normal;">Session expired \xB7 Log in again, then reload assistant.</div>' : ""}
             <div class="sn-assistant-header-counts" aria-label="My assigned work">
               <button type="button" class="sn-assistant-header-counts__badge sn-assistant-header-counts__badge--inc" data-action="open-my-assigned-list" data-filter="incident" data-loading="${headerCounts.loading ? "true" : "false"}" data-ready="${headerCounts.ready ? "true" : "false"}" ${incDisabled ? 'disabled aria-disabled="true"' : ""} title="${incDisabled ? "No open incidents assigned to me" : "Show my open incidents"}">INC ${headerCounts.loading && !headerCounts.ready ? "..." : headerCounts.error ? "!" : escapeHtml(String(headerCounts.inc))}</button>
               <button type="button" class="sn-assistant-header-counts__badge sn-assistant-header-counts__badge--task" data-action="open-my-assigned-list" data-filter="sc_task" data-loading="${headerCounts.loading ? "true" : "false"}" data-ready="${headerCounts.ready ? "true" : "false"}" ${taskDisabled ? 'disabled aria-disabled="true"' : ""} title="${taskDisabled ? "No open tasks assigned to me" : "Show my open tasks"}">TASK ${headerCounts.loading && !headerCounts.ready ? "..." : headerCounts.error ? "!" : escapeHtml(String(headerCounts.task))}</button>
@@ -40019,10 +40020,15 @@ ${text3}` : text3;
     const w = rootWindow || (typeof window !== "undefined" ? window : null);
     return w?.g_ck || w?.frames?.[0]?.g_ck || "";
   }
-  async function fetchCount({ table: table2, query, rootWindow }) {
+  async function fetchCount({ table: table2, query, rootWindow, sessionManager }) {
     const params = new URLSearchParams({ sysparm_query: query, sysparm_count: "true" });
     const response = await fetch(`/api/now/stats/${table2}?${params.toString()}`, { method: "GET", credentials: "same-origin", headers: { Accept: "application/json", "X-UserToken": getUserToken(rootWindow) } });
-    if (!response.ok) throw new Error(`${table2} count failed: ${response.status}`);
+    sessionManager?.observeResponse(response);
+    if (!response.ok) {
+      const error2 = new Error(`${table2} count failed: ${response.status}`);
+      error2.status = response.status;
+      throw error2;
+    }
     const json = await response.json(), count = Number(json?.result?.stats?.count);
     return Number.isFinite(count) && count >= 0 ? count : 0;
   }
@@ -40062,7 +40068,8 @@ ${text3}` : text3;
       logger?.info?.("header-counts:browser-notification-skipped", { error: error2 });
     }
   }
-  async function refreshHeaderCounts({ state, store, rootWindow, logger, forceRefresh = false } = {}) {
+  async function refreshHeaderCounts({ state, store, rootWindow, logger, forceRefresh = false, sessionManager } = {}) {
+    if (sessionManager && !sessionManager.canPoll()) return { ok: false, kind: "auth-required" };
     const recordKey2 = state?.context?.recordKey || "";
     if (!recordKey2) return { ok: false, kind: "no-record" };
     const current = state?.ui?.headerCounts;
@@ -40077,13 +40084,22 @@ ${text3}` : text3;
     const perfT0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     let counts;
     try {
-      const [task, inc] = await Promise.all([fetchCount({ table: "sc_task", query: TASK_QUERY, rootWindow }), fetchCount({ table: "incident", query: INC_QUERY, rootWindow })]);
+      const [task, inc] = await Promise.all([fetchCount({ table: "sc_task", query: TASK_QUERY, rootWindow, sessionManager }), fetchCount({ table: "incident", query: INC_QUERY, rootWindow, sessionManager })]);
       counts = { inc, task };
     } catch (error2) {
+      if (error2.status === 401 || sessionManager?.state === "AUTH_REQUIRED") {
+        store?.dispatch?.(setHeaderCountsError, { recordKey: recordKey2 });
+        return { ok: false, kind: "auth-required" };
+      }
       logger?.warn?.("header-counts:fetch-failed", { recordKey: recordKey2, error: error2 });
       store?.dispatch?.(setHeaderCountsError, { recordKey: recordKey2 });
       return { ok: false, kind: "fetch-failed", error: error2 };
     }
+    if (sessionManager?.state === "AUTH_REQUIRED") {
+      store?.dispatch?.(setHeaderCountsError, { recordKey: recordKey2 });
+      return { ok: false, kind: "auth-required" };
+    }
+    sessionManager?.observeAuthenticated();
     const elapsed = ((typeof performance !== "undefined" ? performance.now() : Date.now()) - perfT0).toFixed(1);
     logger?.info?.(`[SN Assistant][Perf] header counts REST fetch took ${elapsed}ms`, { counts });
     notifyNewAssignedWork(rootWindow, current, counts, logger);
@@ -40092,7 +40108,7 @@ ${text3}` : text3;
   }
 
   // Assistant/handlers/headerCounts.js
-  function createHeaderCountsHandlers({ state, store, rootWindow, logger, scheduleRecovery }) {
+  function createHeaderCountsHandlers({ state, store, rootWindow, logger, scheduleRecovery, sessionManager }) {
     return {
       /**
        * Triggers a refresh of the INC/TASK counters. Idempotent per record:
@@ -40108,7 +40124,8 @@ ${text3}` : text3;
           store,
           rootWindow,
           logger,
-          forceRefresh
+          forceRefresh,
+          sessionManager
         });
         if (result.kind === "fetched") {
           scheduleRecovery?.("header-counts-loaded", 0);
@@ -40145,7 +40162,7 @@ ${text3}` : text3;
     const value2 = cleanText(settings?.autoHideAssistantDelay || "off").toLowerCase();
     return AUTO_HIDE_DELAY_MS[value2] ?? 0;
   }
-  function createBootstrap({ rootWindow, state, logger }) {
+  function createBootstrap({ rootWindow, state, logger, sessionManager }) {
     const api = {
       start,
       destroy,
@@ -40466,6 +40483,7 @@ ${text3}` : text3;
       logger?.info?.("[SN Assistant][Lifecycle] stop header counts polling");
     }
     function scheduleDashboardTaskScan(reason = "manual") {
+      if (sessionManager?.state === "AUTH_REQUIRED") return;
       const now = Date.now();
       if (dashboardScanInFlight) return;
       if (now - lastDashboardScanAt < 3e4 && reason !== "initial-start") return;
@@ -40568,6 +40586,7 @@ ${text3}` : text3;
       triggerCloseNoteAutoFill({ retry: true, reason: `closed-record:${reason}` });
     }
     const handlerDeps = {
+      sessionManager,
       state,
       store,
       bus,
@@ -40754,7 +40773,7 @@ ${text3}` : text3;
         const launcherMissing = !hostDocument.getElementById(UI_IDS.launcher);
         const panelMissing = !hostDocument.getElementById(UI_IDS.panel);
         const settingsMissing = !hostDocument.getElementById(UI_IDS.settings);
-        if (!assistantSuppressed && (launcherMissing || contextDidChange || isLauncherRefreshReason(reason))) {
+        if (!assistantSuppressed && (launcherMissing || contextDidChange || reason === "session-state-changed" || isLauncherRefreshReason(reason))) {
           const workNoteModel = buildWorkNoteModel(nextContext || {}, getEffectiveSettings(), state);
           const topWorkNoteTemplates = workNoteModel.templates.slice(0, 5).map((t) => ({ id: t.id, label: t.label || t.id }));
           const launcher = ensureLauncher({
@@ -41358,6 +41377,7 @@ ${text3}` : text3;
 
   // Assistant/runtime/sessionManager.js
   function createSessionManager({ rootWindow, logger, notify = () => {
+  }, onTransition = () => {
   } } = {}) {
     let status = "UNKNOWN";
     let stopped = false;
@@ -41373,6 +41393,7 @@ ${text3}` : text3;
       const previous = status;
       status = next;
       if (next === "ACTIVE") loginRequested = false;
+      onTransition(next, previous);
       logger?.info?.("session:transition", { previous, state: next, reason });
       if (next === "AUTH_REQUIRED" && !nativeDialog) {
         notify("ServiceNow session requires sign-in. Save any unsaved work before reconnecting.");
@@ -41517,7 +41538,7 @@ ${text3}` : text3;
     function observeAuthenticated() {
       if (stopped) return status;
       inspectSurface();
-      if (nativeDialog || lastSurface.login) return status;
+      if (nativeDialog || lastSurface.login || status === "AUTH_REQUIRED") return status;
       return setStatus("ACTIVE", "authenticated-data-read");
     }
     function isLoginVisible() {
@@ -41533,6 +41554,9 @@ ${text3}` : text3;
       observeResponse,
       observeAuthenticated,
       isLoginVisible,
+      canPoll() {
+        return !stopped && inspectSurface() !== "AUTH_REQUIRED";
+      },
       // Call only from an explicit user interaction. Do not start silent SSO.
       requestReauthentication() {
         if (stopped) return { ok: false, reason: "stopped" };
@@ -41803,7 +41827,7 @@ ${text3}` : text3;
     async function scan(reason = "interval") {
       if (stopped || scanInFlight) return { ok: false, kind: stopped ? "stopped" : "in-flight" };
       if (rootWindow?.navigator?.onLine === false) return { ok: true, kind: "offline-skip" };
-      if (sessionManager?.isLoginVisible()) return { ok: false, kind: "auth-required" };
+      if (sessionManager && !sessionManager.canPoll()) return { ok: false, kind: "auth-required" };
       scanInFlight = true;
       try {
         const tableResults = await Promise.all(TABLES3.map(async (def) => {
@@ -41811,7 +41835,7 @@ ${text3}` : text3;
             const rows2 = await fetchRows({ rootWindow, fetchImpl: fetcher, sessionManager, ...def });
             return { ok: true, table: def.table, rows: rows2 };
           } catch (error2) {
-            logger?.warn?.("assigned-work:table-fetch-failed", {
+            if (sessionManager?.state !== "AUTH_REQUIRED") logger?.warn?.("assigned-work:table-fetch-failed", {
               reason,
               table: def.table,
               error: error2?.message || String(error2)
@@ -41819,6 +41843,7 @@ ${text3}` : text3;
             return { ok: false, table: def.table, rows: [], error: error2 };
           }
         }));
+        if (sessionManager?.state === "AUTH_REQUIRED") return { ok: false, kind: "auth-required" };
         const successful = tableResults.filter((result) => result.ok);
         if (!successful.length) {
           return { ok: false, kind: "fetch-failed", errors: tableResults.map((result) => result.error).filter(Boolean) };
