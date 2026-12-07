@@ -12654,104 +12654,6 @@ ${value2}` : value2;
       event.stopPropagation();
     });
   }
-  function renderWorkNoteTemplateCards({ category, templates, selectedTemplateId, recommendedTemplateId }) {
-    return uniqueTemplates(templates || [], recommendedTemplateId).map(
-      (template) => `
-        <div class="sn-assistant-template-card ${template.id === selectedTemplateId ? "is-selected" : ""}">
-          <div class="sn-assistant-template-card__header">
-            <div>
-              <div class="sn-assistant-template-card__title">${escapeHtml(template.label || template.id)}</div>
-              <div class="sn-assistant-template-card__meta">${escapeHtml(category)}</div>
-            </div>
-            <div class="sn-assistant-row">
-              <button
-                type="button"
-                class="sn-assistant-button ${template.id === selectedTemplateId ? "sn-assistant-button--primary" : "sn-assistant-button--secondary"} sn-assistant-button--compact"
-                data-action="select-settings-template"
-                data-category="${escapeHtml(category)}"
-                data-template-id="${escapeHtml(template.id)}"
-              >
-                ${template.id === selectedTemplateId ? "Selected" : "Use"}
-              </button>
-              ${template.isCustom ? "" : `
-                    <button
-                      type="button"
-                      class="sn-assistant-mini-button"
-                      data-action="restore-template"
-                      data-category="${escapeHtml(category)}"
-                      data-template-id="${escapeHtml(template.id)}"
-                      title="Restore default"
-                    >
-                      R
-                    </button>
-                  `}
-            </div>
-          </div>
-          <div class="sn-assistant-settings-grid sn-assistant-settings-grid--compact">
-            <div class="sn-assistant-field">
-              <span class="sn-assistant-field__label">Template name</span>
-              <input
-                class="sn-assistant-input"
-                name="tpl:${escapeHtml(category)}:${escapeHtml(template.id)}:label"
-                value="${escapeHtml(template.label || "")}"
-              />
-            </div>
-            <div class="sn-assistant-field">
-              <span class="sn-assistant-field__label">Target field</span>
-              <input
-                class="sn-assistant-input"
-                name="tpl:${escapeHtml(category)}:${escapeHtml(template.id)}:target"
-                value="${escapeHtml(template.target || "")}"
-                placeholder="work_notes"
-              />
-            </div>
-          </div>
-          <div class="sn-assistant-field">
-            <span class="sn-assistant-field__label">Body</span>
-            <textarea
-              class="sn-assistant-textarea"
-              name="tpl:${escapeHtml(category)}:${escapeHtml(template.id)}:body"
-            >${escapeHtml(template.body || "")}</textarea>
-          </div>
-          <div class="sn-assistant-field">
-            <span class="sn-assistant-field__label">Paragraph spacing</span>
-            <select
-              class="sn-assistant-select"
-              name="tpl:${escapeHtml(category)}:${escapeHtml(template.id)}:paragraphSpacing"
-            >
-              <option value="compact" ${(template.paragraphSpacing || "standard") === "compact" ? "selected" : ""}>Compact</option>
-              <option value="standard" ${(template.paragraphSpacing || "standard") === "standard" ? "selected" : ""}>Standard</option>
-              <option value="relaxed" ${(template.paragraphSpacing || "standard") === "relaxed" ? "selected" : ""}>Relaxed</option>
-            </select>
-          </div>
-          <div class="sn-assistant-template-card__hint">Suggested first. Placeholders: {{user_name}}, {{user_email}}, {{ticket_number}}, {{record_number}}, {{table_name}}, {{office_name}}, {{office_room}}, {{office_label}}, {{agent_name}}, {{today}}, {{short_description}}, {{description}}, {{configuration_item}}, {{configuration_item_display}}, {{configuration_item_value}}, {{due_date}}, {{device_type}}, {{phone}}, {{model}}, {{software_name}}, {{location_specific}}, {{urgency_level}}, {{estimated_resolution}}, {{next_steps}}, {{state_label}}, {{priority_label}}, {{assignment_group}}, {{request_item}}, {{follow_up}}</div>
-          ${template.isCustom ? `
-                <div class="sn-assistant-field" style="margin-top:10px;">
-                  <span class="sn-assistant-field__label">Template ID</span>
-                  <input
-                    class="sn-assistant-input"
-                    name="tpl:${escapeHtml(category)}:${escapeHtml(template.id)}:id"
-                    value="${escapeHtml(template.id || "")}"
-                    placeholder="my_custom_work_note"
-                  />
-                </div>
-                <div class="sn-assistant-row sn-assistant-row--wrap" style="margin-top:10px;">
-                  <button
-                    type="button"
-                    class="sn-assistant-mini-button sn-assistant-mini-button--danger"
-                    data-action="delete-custom-template"
-                    data-category="${escapeHtml(category)}"
-                    data-template-id="${escapeHtml(template.id)}"
-                    title="Delete custom template"
-                  >
-                    Delete
-                  </button>
-                </div>
-              ` : ""}
-        </div>
-      `
-    ).join("");
-  }
   function removeWorkNotesPanel(hostDocument) {
     const root = hostDocument?.getElementById(UI_IDS.workNotes);
     if (root) root.remove();
@@ -15268,14 +15170,6 @@ ${value2}` : value2;
     if (!filteredTemplates.length) {
       return '<div class="sn-assistant-note sn-assistant-note--empty template-workspace__empty">No templates match the selected filters.</div>';
     }
-    if (category === "work_note") {
-      return renderWorkNoteTemplateCards({
-        category,
-        templates: filteredTemplates,
-        selectedTemplateId,
-        recommendedTemplateId: filteredTemplates[0]?.id || ""
-      });
-    }
     return filteredTemplates.map(
       (template) => `
         <div
@@ -15665,23 +15559,21 @@ ${value2}` : value2;
     const markup = `
     <div class="sn-assistant-modal">
       <div class="sn-assistant-modal__backdrop"></div>
-      <div class="sn-assistant-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="sn-assistant-settings-title">
+      <div class="sn-assistant-modal__dialog sn-assistant-settings-dialog" data-settings-section="${escapeHtml(currentSection)}" data-editor-open="${Boolean(editingTemplate)}" role="dialog" aria-modal="true" aria-labelledby="sn-assistant-settings-title">
           <div class="sn-assistant-modal__header">
           <div class="sn-assistant-modal__title">
             <div class="sn-assistant-panel__heading" id="sn-assistant-settings-title">Settings</div>
           </div>
           ${state.ui.settingsMandatory ? "" : '<button type="button" class="sn-assistant-mini-button sn-assistant-mini-button--danger" data-action="close-settings" title="Close" aria-label="Close settings"><span class="sn-assistant-icon sn-assistant-icon--close" aria-hidden="true"></span></button>'}
         </div>
+        <nav class="sn-assistant-settings-nav" aria-label="Settings sections"><div class="sn-assistant-tabs sn-assistant-tabs--sections">${settingsSections}</div></nav>
         <div class="sn-assistant-modal__body">
           ${state.ui.settingsMandatory ? '<div class="sn-assistant-note sn-assistant-note--warning"><span class="sn-assistant-note__icon" aria-hidden="true">\u26A0\uFE0F</span><div>Complete your profile to continue. Settings can be refined anytime from the gear icon.</div></div>' : ""}
-          <div class="sn-assistant-modal__toolbar">
-            <div class="sn-assistant-tabs sn-assistant-tabs--sections">${settingsSections}</div>
-          </div>
           ${currentSection === "templates" ? `
           <div class="sn-assistant-template-manager sn-assistant-template-manager--full template-workspace">
-            <div class="sn-assistant-row">
+            <div class="sn-assistant-settings-template-toolbar">
               <div class="sn-assistant-panel__heading" style="font-size:14px;">Existing templates</div>
-              <div class="sn-assistant-row">
+              <div class="sn-assistant-row sn-assistant-row--wrap">
                 <button type="button" class="sn-assistant-button sn-assistant-button--secondary sn-assistant-button--compact" data-action="new-custom-template" data-category="${escapeHtml(activeCategory)}">New template</button>
                 <button
                   type="button"
@@ -15725,12 +15617,12 @@ ${value2}` : value2;
                 ${renderTemplateEditor(activeCategory, editingTemplate)}
               </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;padding:8px 0 0;border-top:1px solid var(--sn-assistant-border);margin-top:8px;font-size:11px;color:var(--sn-assistant-muted);">
+            <div class="sn-assistant-settings-studio-bar">
               <span>Studio API</span>
               <span data-studio-badge style="font-weight:700;padding:1px 8px;border-radius:999px;background:var(--sn-assistant-border);color:var(--sn-assistant-muted);font-size:10px;letter-spacing:.04em;">OFFLINE</span>
               <span data-studio-count style="margin-left:2px;"></span>
-              <button type="button" class="sn-assistant-mini-button" data-action="studio-check-status" style="margin-left:auto;font-size:10px;">Check connection</button>
-              <a href="http://127.0.0.1:4861" target="_blank" rel="noopener" class="sn-assistant-mini-button" style="text-decoration:none;font-size:10px;">Open Studio \u2197</a>
+              <button type="button" class="sn-assistant-mini-button" data-action="studio-check-status" style="font-size:11px;">Check connection</button>
+              <a href="http://127.0.0.1:4861" target="_blank" rel="noopener" class="sn-assistant-mini-button" style="text-decoration:none;font-size:11px;">Open Studio \u2197</a>
             </div>
           </div>
               ` : ""}
@@ -15892,7 +15784,18 @@ ${value2}` : value2;
     const activeSelectionStart = typeof activeElement?.selectionStart === "number" ? activeElement.selectionStart : null;
     const activeSelectionEnd = typeof activeElement?.selectionEnd === "number" ? activeElement.selectionEnd : null;
     if (root.__snAssistantMarkup !== markup) {
+      const scrollSelectors = [".sn-assistant-modal__body", ".sn-assistant-template-list", ".sn-assistant-template-editor-shell"];
+      const previousKey = root.__settingsLayoutKey;
+      const nextKey = currentSection + ":" + activeCategory;
+      const scrollPositions = scrollSelectors.map((selector) => root.querySelector(selector)?.scrollTop || 0);
       root.innerHTML = markup;
+      root.__settingsLayoutKey = nextKey;
+      if (previousKey === nextKey) {
+        scrollSelectors.forEach((selector, index) => {
+          const node = root.querySelector(selector);
+          if (node) node.scrollTop = scrollPositions[index];
+        });
+      }
       root.__snAssistantMarkup = markup;
       if (activeFieldName) {
         const nextField = root.querySelector(`[name="${CSS.escape(activeFieldName)}"]`);
