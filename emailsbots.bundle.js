@@ -41459,9 +41459,26 @@ ${text3}` : text3;
         return false;
       }
     }
+    function hasTimeoutWarning() {
+      try {
+        const dialogs = rootWindow.document.querySelectorAll?.('[role="dialog"], [role="alertdialog"], .modal.show, .modal.in, .glide_box') || [];
+        return Array.from(dialogs).some((dialog) => {
+          if (dialog.hidden || dialog.getAttribute?.("aria-hidden") === "true") return false;
+          const style = rootWindow.getComputedStyle?.(dialog);
+          if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+          const heading = dialog.querySelector?.('[role="heading"], h1, h2, h3, .modal-title, .glide_box_header');
+          const text3 = String(heading?.textContent || dialog.textContent || "").slice(0, 1e3);
+          return /session\s+(?:timeout|expir(?:ation|ed|ing))|session\s+(?:is\s+)?(?:about to|will)\s+expire|session\s+(?:has\s+)?timed out/i.test(text3);
+        });
+      } catch {
+        return false;
+      }
+    }
     function inspectSurface() {
       if (stopped) return status;
       if (hasLoginSurface()) return setStatus("AUTH_REQUIRED", "login-surface");
+      if (hasTimeoutWarning()) return setStatus("TIMEOUT_WARNING", "native-session-warning");
+      if (status === "TIMEOUT_WARNING") return setStatus("UNKNOWN", "warning-dismissed-awaiting-authenticated-response");
       return status;
     }
     function observeResponse(response) {
@@ -41470,7 +41487,7 @@ ${text3}` : text3;
         return setStatus("AUTH_REQUIRED", "authentication-response");
       }
       const type = response.headers?.get?.("content-type") || "";
-      if (response.ok && /application\/(?:[\w.+-]*\+)?json\b/i.test(type) && !hasLoginSurface()) {
+      if (response.ok && /application\/(?:[\w.+-]*\+)?json\b/i.test(type) && !hasLoginSurface() && !hasTimeoutWarning()) {
         return setStatus("ACTIVE", "authenticated-application-response");
       }
       return status;
@@ -41478,7 +41495,7 @@ ${text3}` : text3;
     function observeAuthenticated() {
       if (stopped) return status;
       try {
-        if (isLoginUrl(rootWindow.location.href) || rootWindow.document.querySelector('form#login, form[action*="login.do"] input[type="password"]')) return status;
+        if (hasLoginSurface() || hasTimeoutWarning()) return inspectSurface();
         return setStatus("ACTIVE", "authenticated-data-read");
       } catch {
         return status;
@@ -41495,6 +41512,10 @@ ${text3}` : text3;
       isLoginVisible() {
         inspectSurface();
         return hasLoginSurface();
+      },
+      isTimeoutWarningVisible() {
+        inspectSurface();
+        return hasTimeoutWarning();
       },
       get state() {
         return status;
