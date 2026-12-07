@@ -6916,7 +6916,7 @@ Asset tag: ${item.equipmentAssetTag}`;
   }
 
   // Assistant/version.js
-  var VERSION = "V2.7.5";
+  var VERSION = "V2.6";
 
   // Assistant/templates/intelligence.js
   var TYPE_KEYWORDS = [
@@ -13882,7 +13882,7 @@ ${value2}` : value2;
         </div>
         <div class="sn-ep__actions">${actionsMarkup}</div>
         <div class="sn-ep__footer">
-          <span class="sn-ep__version">${escapeHtml(`v${VERSION}`)}</span>
+          <span class="sn-ep__version">${escapeHtml(VERSION)}</span>
           <div class="sn-ep__footer-actions">
             <button type="button" class="sn-ep__icon-btn" data-action="open-settings" title="Settings">${ICON.settings}</button>
             <button type="button" class="sn-ep__icon-btn${iconsOnly ? " is-active" : ""}" data-action="ep-icons" aria-pressed="${iconsOnly ? "true" : "false"}" title="${iconsOnly ? "Show full labels" : "Show icons only"}">${ICON.iconsOnly}</button>
