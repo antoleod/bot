@@ -41443,17 +41443,22 @@ ${text3}` : text3;
   } } = {}) {
     let status = "UNKNOWN";
     let stopped = false;
+    let nativeDialog = null;
+    let pending = false;
+    const observers = /* @__PURE__ */ new Map();
+    const frameListeners = /* @__PURE__ */ new Map();
     function setStatus(next, reason) {
       if (stopped || status === next) return status;
       const previous = status;
       status = next;
       logger?.info?.("session:transition", { previous, state: next, reason });
-      if (next === "AUTH_REQUIRED") {
+      if (next === "AUTH_REQUIRED" && !nativeDialog) {
         notify("ServiceNow session requires sign-in. Save any unsaved work before reconnecting.");
       }
       return status;
     }
     function isLoginUrl(value2) {
+      if (!value2) return false;
       try {
         const url = new URL(value2, rootWindow.location.href);
         return /(?:^|\/)(?:login(?:_with_sso)?\.do|logout\.do|sso_redirect\.do)(?:\/|$)/i.test(url.pathname);
@@ -41461,78 +41466,163 @@ ${text3}` : text3;
         return false;
       }
     }
-    function hasLoginSurface() {
+    function surfaces() {
+      const found = [];
+      const seen = /* @__PURE__ */ new Set();
+      function visit(surface) {
+        if (!surface || seen.has(surface)) return;
+        seen.add(surface);
+        found.push(surface);
+        try {
+          for (const element of surface.querySelectorAll?.("*") || []) {
+            if (element.shadowRoot) visit(element.shadowRoot);
+            if (/^(IFRAME|FRAME)$/i.test(element.tagName || "")) {
+              if (!frameListeners.has(element) && element.addEventListener) {
+                const onLoad = () => scheduleInspect();
+                element.addEventListener("load", onLoad);
+                frameListeners.set(element, onLoad);
+              }
+              try {
+                visit(element.contentDocument);
+              } catch {
+              }
+            }
+          }
+        } catch {
+        }
+      }
       try {
-        return isLoginUrl(rootWindow.location.href) || Boolean(rootWindow.document.querySelector('form#login, form[action*="login.do"] input[type="password"]'));
+        visit(rootWindow.document);
+      } catch {
+      }
+      return found;
+    }
+    function visible(element) {
+      try {
+        if (element.hidden || element.getAttribute?.("aria-hidden") === "true") return false;
+        const view = element.ownerDocument?.defaultView || rootWindow;
+        const style = view.getComputedStyle?.(element);
+        if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+        if (element.closest?.('[hidden], [aria-hidden="true"]')) return false;
+        return true;
       } catch {
         return false;
       }
     }
-    function hasTimeoutWarning() {
+    function readSurface() {
+      let login = false;
+      let expired = null;
+      let warning = null;
+      const roots = surfaces();
+      for (const surface of roots) {
+        try {
+          const href = surface.location?.href || surface.defaultView?.location?.href;
+          if (isLoginUrl(href) || surface.querySelector?.('form#login, form[action*="login.do"] input[type="password"]')) login = true;
+          const dialogs = surface.querySelectorAll?.('[role="dialog"], [role="alertdialog"], dialog[open], .modal.show, .modal.in, .glide_box') || [];
+          for (const dialog of dialogs) {
+            if (!visible(dialog)) continue;
+            const text3 = String(dialog.textContent || "").replace(/\s+/g, " ").trim().slice(0, 2e3);
+            if (/\b(?:your (?:login )?session has expired|session has timed out|session has expired)\b/i.test(text3)) {
+              expired = dialog;
+            } else if (/\bsession\s+(?:timeout|expiration|expiring|(?:is\s+)?(?:about to|will)\s+expire)\b/i.test(text3)) {
+              warning = dialog;
+            }
+          }
+        } catch {
+        }
+      }
       try {
-        const dialogs = rootWindow.document.querySelectorAll?.('[role="dialog"], [role="alertdialog"], .modal.show, .modal.in, .glide_box') || [];
-        return Array.from(dialogs).some((dialog) => {
-          if (dialog.hidden || dialog.getAttribute?.("aria-hidden") === "true") return false;
-          const style = rootWindow.getComputedStyle?.(dialog);
-          if (style && (style.display === "none" || style.visibility === "hidden")) return false;
-          const heading = dialog.querySelector?.('[role="heading"], h1, h2, h3, .modal-title, .glide_box_header');
-          const text3 = String(heading?.textContent || dialog.textContent || "").slice(0, 1e3);
-          return /session\s+(?:timeout|expir(?:ation|ed|ing))|session\s+(?:is\s+)?(?:about to|will)\s+expire|session\s+(?:has\s+)?timed out/i.test(text3);
-        });
+        if (isLoginUrl(rootWindow.location.href)) login = true;
       } catch {
-        return false;
+      }
+      return { login, expired, warning, roots };
+    }
+    function syncObservers2(roots) {
+      const active = new Set(roots);
+      for (const [surface, observer] of observers) {
+        if (!active.has(surface)) {
+          observer.disconnect();
+          observers.delete(surface);
+        }
+      }
+      for (const [frame, listener] of frameListeners) {
+        if (frame.isConnected === false) {
+          frame.removeEventListener?.("load", listener);
+          frameListeners.delete(frame);
+        }
+      }
+      const Observer = rootWindow?.MutationObserver;
+      if (!Observer) return;
+      for (const surface of roots) {
+        if (observers.has(surface)) continue;
+        const target = surface.documentElement || surface;
+        try {
+          const observer = new Observer(scheduleInspect);
+          observer.observe(target, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "hidden", "aria-hidden", "open", "style"] });
+          observers.set(surface, observer);
+        } catch {
+        }
       }
     }
     function inspectSurface() {
       if (stopped) return status;
-      if (hasLoginSurface()) return setStatus("AUTH_REQUIRED", "login-surface");
-      if (hasTimeoutWarning()) return setStatus("TIMEOUT_WARNING", "native-session-warning");
+      const { login, expired, warning, roots } = readSurface();
+      syncObservers2(roots);
+      nativeDialog = expired || warning;
+      if (expired || login) return setStatus("AUTH_REQUIRED", expired ? "native-session-expired" : "login-surface");
+      if (warning) return setStatus("TIMEOUT_WARNING", "native-session-warning");
       if (status === "TIMEOUT_WARNING") return setStatus("UNKNOWN", "warning-dismissed-awaiting-authenticated-response");
       return status;
     }
+    function scheduleInspect() {
+      if (stopped || pending) return;
+      pending = true;
+      Promise.resolve().then(() => {
+        pending = false;
+        if (!stopped) inspectSurface();
+      });
+    }
     function observeResponse(response) {
       if (stopped || !response) return status;
-      if (response.status === 401 || isLoginUrl(response.url)) {
-        return setStatus("AUTH_REQUIRED", "authentication-response");
-      }
-      const type = response.headers?.get?.("content-type") || "";
-      if (response.ok && /application\/(?:[\w.+-]*\+)?json\b/i.test(type) && !hasLoginSurface() && !hasTimeoutWarning()) {
-        return setStatus("ACTIVE", "authenticated-application-response");
-      }
+      inspectSurface();
+      if (response.status === 401 || isLoginUrl(response.url)) return setStatus("AUTH_REQUIRED", "authentication-response");
       return status;
     }
     function observeAuthenticated() {
       if (stopped) return status;
-      try {
-        if (hasLoginSurface() || hasTimeoutWarning()) return inspectSurface();
-        return setStatus("ACTIVE", "authenticated-data-read");
-      } catch {
-        return status;
-      }
+      inspectSurface();
+      if (nativeDialog || readSurface().login) return status;
+      return setStatus("ACTIVE", "authenticated-data-read");
     }
-    const onFocus = () => inspectSurface();
-    rootWindow?.addEventListener?.("focus", onFocus);
-    rootWindow?.document?.addEventListener?.("visibilitychange", onFocus);
+    function isLoginVisible() {
+      if (stopped) return false;
+      inspectSurface();
+      const surface = readSurface();
+      return Boolean(surface.login || surface.expired);
+    }
+    rootWindow?.addEventListener?.("focus", inspectSurface);
+    rootWindow?.document?.addEventListener?.("visibilitychange", inspectSurface);
     inspectSurface();
     return {
       inspectSurface,
       observeResponse,
       observeAuthenticated,
-      isLoginVisible() {
-        inspectSurface();
-        return hasLoginSurface();
-      },
+      isLoginVisible,
       isTimeoutWarningVisible() {
         inspectSurface();
-        return hasTimeoutWarning();
+        return status === "TIMEOUT_WARNING";
       },
       get state() {
         return status;
       },
       destroy() {
         stopped = true;
-        rootWindow?.removeEventListener?.("focus", onFocus);
-        rootWindow?.document?.removeEventListener?.("visibilitychange", onFocus);
+        for (const observer of observers.values()) observer.disconnect();
+        observers.clear();
+        for (const [frame, listener] of frameListeners) frame.removeEventListener?.("load", listener);
+        frameListeners.clear();
+        rootWindow?.removeEventListener?.("focus", inspectSurface);
+        rootWindow?.document?.removeEventListener?.("visibilitychange", inspectSurface);
       }
     };
   }
