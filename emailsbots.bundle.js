@@ -41429,6 +41429,84 @@ ${text3}` : text3;
     };
   }
 
+  // Assistant/runtime/sessionManager.js
+  function createSessionManager({ rootWindow, logger, notify = () => {
+  } } = {}) {
+    let status = "UNKNOWN";
+    let stopped = false;
+    function setStatus(next, reason) {
+      if (stopped || status === next) return status;
+      const previous = status;
+      status = next;
+      logger?.info?.("session:transition", { previous, state: next, reason });
+      if (next === "AUTH_REQUIRED") {
+        notify("ServiceNow session requires sign-in. Save any unsaved work before reconnecting.");
+      }
+      return status;
+    }
+    function isLoginUrl(value2) {
+      try {
+        const url = new URL(value2, rootWindow.location.href);
+        return /(?:^|\/)(?:login(?:_with_sso)?\.do|logout\.do|sso_redirect\.do)(?:\/|$)/i.test(url.pathname);
+      } catch {
+        return false;
+      }
+    }
+    function hasLoginSurface() {
+      try {
+        return isLoginUrl(rootWindow.location.href) || Boolean(rootWindow.document.querySelector('form#login, form[action*="login.do"] input[type="password"]'));
+      } catch {
+        return false;
+      }
+    }
+    function inspectSurface() {
+      if (stopped) return status;
+      if (hasLoginSurface()) return setStatus("AUTH_REQUIRED", "login-surface");
+      return status;
+    }
+    function observeResponse(response) {
+      if (stopped || !response) return status;
+      if (response.status === 401 || isLoginUrl(response.url)) {
+        return setStatus("AUTH_REQUIRED", "authentication-response");
+      }
+      const type = response.headers?.get?.("content-type") || "";
+      if (response.ok && /application\/(?:[\w.+-]*\+)?json\b/i.test(type) && !hasLoginSurface()) {
+        return setStatus("ACTIVE", "authenticated-application-response");
+      }
+      return status;
+    }
+    function observeAuthenticated() {
+      if (stopped) return status;
+      try {
+        if (isLoginUrl(rootWindow.location.href) || rootWindow.document.querySelector('form#login, form[action*="login.do"] input[type="password"]')) return status;
+        return setStatus("ACTIVE", "authenticated-data-read");
+      } catch {
+        return status;
+      }
+    }
+    const onFocus = () => inspectSurface();
+    rootWindow?.addEventListener?.("focus", onFocus);
+    rootWindow?.document?.addEventListener?.("visibilitychange", onFocus);
+    inspectSurface();
+    return {
+      inspectSurface,
+      observeResponse,
+      observeAuthenticated,
+      isLoginVisible() {
+        inspectSurface();
+        return hasLoginSurface();
+      },
+      get state() {
+        return status;
+      },
+      destroy() {
+        stopped = true;
+        rootWindow?.removeEventListener?.("focus", onFocus);
+        rootWindow?.document?.removeEventListener?.("visibilitychange", onFocus);
+      }
+    };
+  }
+
   // Assistant/runtime/assignedWorkWatcher.js
   var DYNAMIC_ME2 = "assigned_toDYNAMIC90d1921e5f510100a9ad2572f2b477fe";
   var WATCH_INTERVAL_MS = 6e4;
@@ -41660,7 +41738,7 @@ ${text3}` : text3;
     async function scan(reason = "interval") {
       if (stopped || scanInFlight) return { ok: false, kind: stopped ? "stopped" : "in-flight" };
       if (rootWindow?.navigator?.onLine === false) return { ok: true, kind: "offline-skip" };
-      if (sessionManager?.inspectSurface() === "AUTH_REQUIRED") return { ok: false, kind: "auth-required" };
+      if (sessionManager?.isLoginVisible()) return { ok: false, kind: "auth-required" };
       scanInFlight = true;
       try {
         const tableResults = await Promise.all(TABLES3.map(async (def) => {
@@ -41894,11 +41972,17 @@ ${text3}` : text3;
       logger
     });
     const releaseAccessibilityGuards = installAccessibilityGuards(rootWindow);
-    const releaseAssignedWorkWatcher = installAssignedWorkWatcher({ rootWindow, state, logger });
+    const sessionManager = createSessionManager({
+      rootWindow,
+      logger,
+      notify: (message) => showToast(state.host?.document || rootWindow.document, { message, tone: "info", duration: 1e4 })
+    });
+    const releaseAssignedWorkWatcher = installAssignedWorkWatcher({ rootWindow, state, logger, sessionManager });
     const releaseNotificationSettingsControl = installNotificationSettingsControl({ rootWindow, logger });
     function destroy(reason = "destroy") {
       releaseNotificationSettingsControl();
       releaseAssignedWorkWatcher();
+      sessionManager.destroy();
       releaseAccessibilityGuards();
       bootstrap.destroy(reason);
       if (globalStore.instance === instance) {
@@ -41910,6 +41994,7 @@ ${text3}` : text3;
       logger,
       state,
       bootstrap,
+      sessionManager,
       destroy
     };
     globalStore.instance = instance;
