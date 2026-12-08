@@ -20809,6 +20809,38 @@ Are you sure you want to download this calendar event?`
       today: context.today
     };
   }
+  async function resolvePdfAssetTag(rootWindow = getRootWindow()) {
+    const form = getBestGForm(rootWindow)?.gForm || rootWindow?.g_form;
+    const ci = cleanText(form?.getValue?.("cmdb_ci"));
+    if (!/^[0-9a-f]{32}$/i.test(ci) || typeof form?.getReference !== "function") return "";
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (value2) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(value2);
+      };
+      const timer = setTimeout(() => finish(""), 5e3);
+      try {
+        form.getReference("cmdb_ci", (record) => {
+          try {
+            if (cleanText(form.getValue("cmdb_ci")) !== ci) return finish("");
+            const id = cleanText(record?.getValue?.("sys_id") || record?.sys_id);
+            if (id && id !== ci) return finish("");
+            const raw = record?.getValue?.("asset_tag") || record?.asset_tag;
+            const tag = cleanConfigurationItem(raw?.toString?.() || "");
+            const name = cleanText(record?.getValue?.("name") || record?.name || form.getDisplayValue?.("cmdb_ci"));
+            finish(tag && tag.toLowerCase() !== name.toLowerCase() ? tag : "");
+          } catch {
+            finish("");
+          }
+        });
+      } catch {
+        finish("");
+      }
+    });
+  }
 
   // node_modules/tslib/tslib.es6.js
   var extendStatics = function(d, b) {
@@ -36395,23 +36427,8 @@ Are you sure you want to download this calendar event?`
     }
     return "";
   }
-  function resolvePdfConfigurationItem({ context = {}, extracted = {}, detected = {} } = {}) {
-    return sanitizeConfigurationItem(
-      context.selected_ci_name,
-      context.asset_tag,
-      context.configurationItemAssetTag,
-      extracted.configurationItemAssetTag,
-      context.configurationItem,
-      extracted.configurationItem,
-      context.configurationItemDisplay,
-      extracted.configurationItemRaw?.field,
-      extracted.configurationItemRaw?.display,
-      extracted.configurationItemRaw?.value,
-      detected.configurationItem,
-      detected.configurationItemRaw?.field,
-      detected.configurationItemRaw?.display,
-      detected.configurationItemRaw?.value
-    );
+  function resolvePdfConfigurationItem({ context = {}, extracted = {} } = {}) {
+    return sanitizeConfigurationItem(extracted.configurationItemAssetTag, context.configurationItemAssetTag, context.asset_tag);
   }
   function normalizePdfContext(rootWindow, context = {}) {
     const detected = detectRecordContext(rootWindow);
@@ -36429,11 +36446,7 @@ Are you sure you want to download this calendar event?`
       )
     };
     merged.configurationItem = resolvePdfConfigurationItem({ context, extracted, detected });
-    if (cleanText(context.selected_ci_name)) {
-      merged.configurationItem = cleanText(context.selected_ci_name);
-      merged.configurationItemDisplay = cleanText(context.selected_ci_name);
-      merged.configurationItemAssetTag = cleanText(context.selected_ci_name);
-    }
+    merged.configurationItemAssetTag = merged.configurationItem;
     merged.configurationItemDisplay = sanitizeConfigurationItem(
       context.configurationItemDisplay,
       extracted.configurationItemRaw?.field,
@@ -36478,8 +36491,7 @@ Are you sure you want to download this calendar event?`
     }));
   }
   function shouldForcePiPrompt(templateType, context = {}) {
-    if (cleanText(templateType).toLowerCase() !== "return") return false;
-    return !cleanText(context.selected_ci_name);
+    return cleanText(templateType).toLowerCase() === "return" && !cleanText(context.configurationItemAssetTag);
   }
   function writePdfWorkNote(resolvedContext = {}, logger = null) {
     const table2 = cleanText(resolvedContext.table || resolvedContext.pageType);
@@ -36494,13 +36506,14 @@ Are you sure you want to download this calendar event?`
     const templateConfig = getPdfTemplateConfig(templateType);
     if (!templateConfig) throw new Error(`Unsupported PDF form type: ${cleanText(templateType)}`);
     const resolvedContext = normalizePdfContext(rootWindow, context);
-    if (shouldForcePiPrompt(templateType, resolvedContext)) {
-      const enteredCi = await requestConfigurationItem(rootWindow, hostDocument, resolvedContext.configurationItemDisplay || resolvedContext.configurationItem || "");
+    const referenceTag = await resolvePdfAssetTag(rootWindow);
+    resolvedContext.configurationItem = sanitizeConfigurationItem(referenceTag, resolvedContext.configurationItemAssetTag);
+    resolvedContext.configurationItemAssetTag = resolvedContext.configurationItem;
+    if (!resolvedContext.configurationItem || shouldForcePiPrompt(templateType, resolvedContext)) {
+      const enteredCi = await requestConfigurationItem(rootWindow, hostDocument, resolvedContext.configurationItemAssetTag || "");
       if (enteredCi) {
-        resolvedContext.selected_ci_name = enteredCi;
-        resolvedContext.configurationItem = enteredCi;
-        resolvedContext.configurationItemDisplay = enteredCi;
-        resolvedContext.configurationItemAssetTag = enteredCi;
+        resolvedContext.configurationItem = sanitizeConfigurationItem(enteredCi);
+        resolvedContext.configurationItemAssetTag = resolvedContext.configurationItem;
       }
     }
     const sourceTicket = getSourceTicket(resolvedContext);
