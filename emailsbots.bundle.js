@@ -16187,7 +16187,7 @@ ${value2}` : value2;
       buttons.querySelector("button")?.focus();
     });
   }
-  function openPdfConfigurationPrompt({ hostDocument = document, currentValue = "" } = {}) {
+  function openPdfConfigurationPrompt({ hostDocument = document, currentValue = "", confirmReturn = false } = {}) {
     return new Promise((resolve) => {
       cancelActive();
       const root = createRoot(hostDocument);
@@ -16195,19 +16195,20 @@ ${value2}` : value2;
       card.className = "sn-assistant-pdf-selector__card";
       card.setAttribute("role", "dialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("aria-label", "Configuration item required");
+      card.setAttribute("aria-label", confirmReturn ? "Confirm equipment return PI" : "Asset tag required");
       const title = hostDocument.createElement("div");
       title.className = "sn-assistant-pdf-selector__title";
-      title.textContent = "Configuration item required";
+      title.textContent = confirmReturn ? "Confirm PI \u2013 Return of IT equipment" : "Asset tag required";
       const input = hostDocument.createElement("input");
       input.type = "text";
       input.className = "sn-assistant-pdf-selector__field";
       input.value = String(currentValue || "");
-      input.placeholder = "PI / CI name";
+      input.placeholder = "Asset tag / PI";
+      input.setAttribute("aria-label", "Asset tag / PI");
       input.autocomplete = "off";
       const hint = hostDocument.createElement("div");
       hint.className = "sn-assistant-pdf-selector__hint";
-      hint.textContent = "Enter the PI/CI that should be written into the PDF.";
+      hint.textContent = confirmReturn ? "Is this the correct PI for the equipment being returned? Confirm or edit it before generating the PDF." : "Enter the asset tag (PI) that should be written into the PDF.";
       const actions = hostDocument.createElement("div");
       actions.className = "sn-assistant-pdf-selector__prompt-actions";
       const cancel = hostDocument.createElement("button");
@@ -16217,7 +16218,12 @@ ${value2}` : value2;
       const confirm = hostDocument.createElement("button");
       confirm.type = "button";
       confirm.className = "sn-assistant-pdf-selector__button sn-assistant-pdf-selector__button--reception";
-      confirm.textContent = "Use CI";
+      confirm.textContent = confirmReturn ? "Confirm PI & generate PDF" : "Use PI";
+      const syncConfirm = () => {
+        confirm.disabled = confirmReturn && !input.value.trim();
+      };
+      syncConfirm();
+      input.addEventListener("input", syncConfirm);
       actions.append(cancel, confirm);
       card.append(title, input, hint, actions);
       root.appendChild(card);
@@ -16235,19 +16241,22 @@ ${value2}` : value2;
           finish("");
         } else if (event.key === "Enter") {
           event.preventDefault();
-          finish(input.value);
+          if (!confirm.disabled) finish(input.value);
         }
       };
       const onRootMouseDown = (event) => {
         if (!card.contains(event.target)) finish("");
       };
       const onCancel = () => finish("");
-      const onConfirm = () => finish(input.value);
+      const onConfirm = () => {
+        if (!confirm.disabled) finish(input.value);
+      };
       const cleanup = () => {
         hostDocument.removeEventListener("keydown", onKeyDown, true);
         root.removeEventListener("mousedown", onRootMouseDown);
         cancel.removeEventListener("click", onCancel);
         confirm.removeEventListener("click", onConfirm);
+        input.removeEventListener("input", syncConfirm);
         removeExisting(hostDocument);
         activePdfSelectorCleanup = null;
         activePdfSelectorResolve = null;
@@ -36484,14 +36493,15 @@ Are you sure you want to download this calendar event?`
     }
     return { ticketNumber: "", ticketType: cleanText(context.ticketType).toUpperCase(), ticketSource: cleanText(context.ticketSource).toLowerCase() };
   }
-  async function requestConfigurationItem(rootWindow, hostDocument, currentValue = "") {
+  async function requestConfigurationItem(rootWindow, hostDocument, currentValue = "", confirmReturn = false) {
     return cleanText(await openPdfConfigurationPrompt({
       hostDocument: hostDocument || getHostDocument(rootWindow),
-      currentValue: cleanText(currentValue)
+      currentValue: cleanText(currentValue),
+      ...confirmReturn ? { confirmReturn: true } : {}
     }));
   }
-  function shouldForcePiPrompt(templateType, context = {}) {
-    return cleanText(templateType).toLowerCase() === "return" && !cleanText(context.configurationItemAssetTag);
+  function shouldForcePiPrompt(templateType) {
+    return cleanText(templateType).toLowerCase() === "return";
   }
   function writePdfWorkNote(resolvedContext = {}, logger = null) {
     const table2 = cleanText(resolvedContext.table || resolvedContext.pageType);
@@ -36509,8 +36519,14 @@ Are you sure you want to download this calendar event?`
     const referenceTag = await resolvePdfAssetTag(rootWindow);
     resolvedContext.configurationItem = sanitizeConfigurationItem(referenceTag, resolvedContext.configurationItemAssetTag);
     resolvedContext.configurationItemAssetTag = resolvedContext.configurationItem;
-    if (!resolvedContext.configurationItem || shouldForcePiPrompt(templateType, resolvedContext)) {
-      const enteredCi = await requestConfigurationItem(rootWindow, hostDocument, resolvedContext.configurationItemAssetTag || "");
+    const confirmReturn = shouldForcePiPrompt(templateType);
+    if (!resolvedContext.configurationItem || confirmReturn) {
+      const enteredCi = await requestConfigurationItem(rootWindow, hostDocument, resolvedContext.configurationItemAssetTag || "", confirmReturn);
+      if (confirmReturn && !sanitizeConfigurationItem(enteredCi)) {
+        const message = "PDF generation canceled: PI not confirmed.";
+        notify?.(message, "warning");
+        return { ok: false, canceled: true, message };
+      }
       if (enteredCi) {
         resolvedContext.configurationItem = sanitizeConfigurationItem(enteredCi);
         resolvedContext.configurationItemAssetTag = resolvedContext.configurationItem;
