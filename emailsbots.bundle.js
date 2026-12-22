@@ -6920,6 +6920,87 @@ Asset tag: ${item.equipmentAssetTag}`;
   // Assistant/version.js
   var VERSION = "V2.6";
 
+  // Assistant/ui/launcherViewport.js
+  var EDGE_TOLERANCE_PX = 2;
+  var MIN_TOP_PX = 8;
+  var RESIZE_DEBOUNCE_MS = 120;
+  function isScrollableY(style) {
+    const overflowY = style?.overflowY || "";
+    return overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay";
+  }
+  function measureRightScrollbarWidth(doc) {
+    const win = doc?.defaultView;
+    if (!win || !doc.documentElement) return 0;
+    const viewportWidth = win.innerWidth || 0;
+    const viewportHeight = win.innerHeight || 0;
+    if (!viewportWidth || !viewportHeight) return 0;
+    let best = 0;
+    let bestArea = 0;
+    const candidates = doc.body ? doc.body.querySelectorAll("*") : [];
+    const limit = Math.min(candidates.length, 4e3);
+    for (let index = 0; index < limit; index += 1) {
+      const element = candidates[index];
+      if (element.closest?.("[data-sn-assistant-root]")) continue;
+      const scrollbar = (element.offsetWidth || 0) - (element.clientWidth || 0);
+      if (scrollbar <= 0 || scrollbar > 40) continue;
+      if ((element.scrollHeight || 0) <= (element.clientHeight || 0)) continue;
+      const rect = element.getBoundingClientRect?.();
+      if (!rect || rect.height < viewportHeight * 0.4) continue;
+      if (Math.abs(rect.right - viewportWidth) > EDGE_TOLERANCE_PX) continue;
+      if (!isScrollableY(win.getComputedStyle?.(element))) continue;
+      const area = rect.width * rect.height;
+      if (area > bestArea) {
+        bestArea = area;
+        best = scrollbar;
+      }
+    }
+    return Math.max(0, Math.round(best));
+  }
+  function clampLauncherTop(top, railHeight, viewportHeight) {
+    if (top === null || top === void 0 || !Number.isFinite(Number(top))) return null;
+    const maxTop = Math.max(MIN_TOP_PX, (viewportHeight || 0) - (railHeight || 0) - MIN_TOP_PX);
+    return Math.min(Math.max(Number(top), MIN_TOP_PX), maxTop);
+  }
+  function fitLauncherToViewport(root, state) {
+    const shell = root?.querySelector?.(".sn-ep");
+    const doc = root?.ownerDocument;
+    const win = doc?.defaultView;
+    if (!shell || !win) return;
+    const scrollbar = measureRightScrollbarWidth(doc);
+    shell.style.setProperty("--ep-scrollbar-w", `${scrollbar}px`);
+    shell.dataset.epScrollbar = String(scrollbar);
+    try {
+      doc.documentElement.style.setProperty("--ep-scrollbar-w", `${scrollbar}px`);
+    } catch {
+    }
+    if (Array.from(shell.classList).some((name) => name.startsWith("sn-ep--snap-"))) return;
+    const savedTop = state?.ui?.edgePanelTop;
+    if (savedTop === null || savedTop === void 0) return;
+    const rect = shell.getBoundingClientRect?.();
+    const clamped = clampLauncherTop(savedTop, rect?.height || 0, win.innerHeight);
+    if (clamped === null) return;
+    shell.style.setProperty("top", `${clamped}px`, "important");
+    shell.style.setProperty("transform", "none", "important");
+  }
+  function bindLauncherViewport(root, state) {
+    const win = root?.ownerDocument?.defaultView;
+    if (!win || root.dataset.snEpViewportBound === "true") return;
+    root.dataset.snEpViewportBound = "true";
+    let timer = 0;
+    const schedule = () => {
+      if (timer) win.clearTimeout(timer);
+      timer = win.setTimeout(() => {
+        timer = 0;
+        fitLauncherToViewport(root, state);
+      }, RESIZE_DEBOUNCE_MS);
+    };
+    win.addEventListener("resize", schedule);
+    try {
+      win.visualViewport?.addEventListener("resize", schedule);
+    } catch {
+    }
+  }
+
   // Assistant/templates/intelligence.js
   var TYPE_KEYWORDS = [
     { type: "workspace_quality_check", keywords: ["workspace", "new workspace", "move", "desk move", "office move", "quality check"] },
@@ -13819,6 +13900,8 @@ ${value2}` : value2;
     bindLauncher(root, state, handlers);
     bindEmbeddedView(root, activeView, state, handlers);
     applyEdgePanelPosition(root, state);
+    fitLauncherToViewport(root, state);
+    bindLauncherViewport(root, state);
     makePanelDraggable(root, state);
     return root;
   }
@@ -19274,8 +19357,9 @@ ${cleanText(renderedTemplate.body)}` : renderedTemplate.clipboardText;
 .sn-ep[data-ep-view="user-info"]:is([data-ep-mode="icons"], [data-ep-mode="expanded"]) .sn-ep__panel,
 .sn-ep[data-ep-view="user-tickets"]:is([data-ep-mode="icons"], [data-ep-mode="expanded"]) .sn-ep__panel,
 .sn-ep[data-ep-view="find-ci"]:is([data-ep-mode="icons"], [data-ep-mode="expanded"]) .sn-ep__panel {
-  width: 520px;
-  max-width: calc(100vw - 24px);
+  /* The 30px tab sits beside the panel: keep both inside small viewports. */
+  width: min(520px, calc(100vw - 54px));
+  max-width: calc(100vw - 54px);
 }
 
 .sn-ep[data-ep-view="work-notes"]:is([data-ep-mode="icons"], [data-ep-mode="expanded"]) .sn-ep__actions,
@@ -19494,7 +19578,1138 @@ ${cleanText(renderedTemplate.body)}` : renderedTemplate.clipboardText;
   var animations_default = "/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   ANIMATIONS\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n@keyframes sn-assistant-toast-in {\n  from { opacity: 0; transform: translateY(8px); }\n  to   { opacity: 1; transform: translateY(0); }\n}\n\n@keyframes sn-embedded-view-in {\n  from { opacity: 0; transform: translateY(5px); }\n  to   { opacity: 1; transform: translateY(0); }\n}\n\n@keyframes sn-assistant-panel-in {\n  from { opacity: 0; transform: translateY(7px) scale(0.992); }\n  to { opacity: 1; transform: translateY(0) scale(1); }\n}\n\n@keyframes sn-assistant-edge-in {\n  from { opacity: 0.72; transform: translateY(-50%) translateX(8px); }\n  to { opacity: 1; transform: translateY(-50%) translateX(0); }\n}\n\n@keyframes sn-assistant-launcher-float {\n  0%, 100% { transform: translateY(0); }\n  50%       { transform: translateY(-2px); }\n}\n\n@keyframes sn-assistant-launcher-glow {\n  0%, 100% { opacity: 0.60; }\n  50%       { opacity: 0.88; }\n}\n\n@keyframes sn-assistant-launcher-dot {\n  0%, 100% { transform: scale(1); }\n  50%       { transform: scale(1.14); }\n}\n\n@keyframes sn-assistant-theme-pop {\n  0%   { transform: translateY(1px) scale(0.985); }\n  100% { transform: translateY(-1px) scale(1.01); }\n}\n\n@keyframes sn-assistant-theme-sheen {\n  from { transform: translateX(-140%); }\n  to   { transform: translateX(140%); }\n}\n\n/* Panels should feel attached to the assistant rather than flash into existence. */\n.sn-assistant-panel {\n  animation: sn-assistant-panel-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;\n  transform-origin: top right;\n  will-change: transform, opacity;\n}\n\n/* Keep every interactive assistant surface above ServiceNow/Polaris overlays. */\n.sn-assistant-panel,\n.sn-assistant-worknotes-panel,\n.sn-assistant-settings,\n.sn-assistant-modal,\n.sn-assistant-toast,\n.sn-assistant-popover {\n  isolation: isolate;\n  z-index: 2147483005;\n}\n\n/* Interaction must remain visually stable while typing/clicking inside a panel. */\n.sn-assistant-panel:hover,\n.sn-assistant-panel:focus-within {\n  opacity: 1 !important;\n  visibility: visible !important;\n  filter: none !important;\n}\n\n/* Edge panel gets a short entrance but never fades during active interaction. */\n.sn-ep {\n  animation: sn-assistant-edge-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;\n  will-change: transform, opacity;\n}\n.sn-ep:hover,\n.sn-ep:focus-within {\n  opacity: 1 !important;\n  visibility: visible !important;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .sn-assistant-panel,\n  .sn-ep {\n    animation: none !important;\n    transition-duration: 0.01ms !important;\n  }\n}\n";
 
   // Assistant/ui/styles/edgePanel.css
-  var edgePanel_default = '/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   EDGE PANEL  (Samsung Edge Panel style)\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n:root {\n  --ep-green:        #1A9E72;\n  --ep-green-bg:     #E6F5EF;\n  --ep-green-border: rgba(26, 158, 114, 0.26);\n  --ep-red:          #A52828;\n  --ep-red-bg:       #FDEAEA;\n  --ep-neutral:      #6B7280;\n  --ep-neutral-bg:   #F3F4F6;\n  --ep-surface:      #FFFFFF;\n  --ep-border:       rgba(0, 0, 0, 0.08);\n  --ep-ink:          #111827;\n  --ep-muted:        #6B7280;\n  --ep-icon-r:       8px;\n  --ep-panel-r:      12px;\n  --ep-ease:         140ms cubic-bezier(0.4, 0, 0.2, 1);\n}\n\n/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   PANEL THEME OPTIONS\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-theme-option {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 8px;\n  padding: 12px;\n  border: 2px solid var(--sn-assistant-border);\n  border-radius: 10px;\n  cursor: pointer;\n  transition: all 160ms ease;\n  background: transparent;\n}\n\n.sn-assistant-theme-option:hover {\n  border-color: var(--sn-assistant-accent);\n  background: var(--sn-assistant-accent-soft);\n}\n\n.sn-assistant-theme-option.is-selected {\n  border-color: var(--sn-assistant-accent);\n  background: var(--sn-assistant-accent-soft);\n  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sn-assistant-accent) 20%, transparent);\n}\n\n.sn-assistant-theme-option__swatch {\n  width: 32px;\n  height: 32px;\n  border-radius: 6px;\n  flex-shrink: 0;\n}\n\n.sn-assistant-theme-option__label {\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--sn-assistant-ink);\n}\n\n/* \u2500\u2500 Dark theme \u2500\u2500 */\n:root[data-ep-theme="dark"] {\n  --ep-green:        #10B981;\n  --ep-green-bg:     rgba(16, 185, 129, 0.15);\n  --ep-green-border: rgba(16, 185, 129, 0.28);\n  --ep-red:          #F87171;\n  --ep-red-bg:       rgba(248, 113, 113, 0.12);\n  --ep-neutral:      #9CA3AF;\n  --ep-neutral-bg:   #374151;\n  --ep-surface:      #1F2937;\n  --ep-border:       rgba(255, 255, 255, 0.10);\n  --ep-ink:          #F3F4F6;\n  --ep-muted:        #9CA3AF;\n}\n\n/* \u2500\u2500 Midnight Steel theme \u2500\u2500 */\n:root[data-ep-theme="midnightSteel"] {\n  --ep-green:        #0EA5E9;\n  --ep-green-bg:     rgba(14, 165, 233, 0.12);\n  --ep-green-border: rgba(14, 165, 233, 0.24);\n  --ep-red:          #EF4444;\n  --ep-red-bg:       rgba(239, 68, 68, 0.12);\n  --ep-neutral:      #64748B;\n  --ep-neutral-bg:   #1E293B;\n  --ep-surface:      #0F172A;\n  --ep-border:       rgba(51, 65, 85, 0.4);\n  --ep-ink:          #E2E8F0;\n  --ep-muted:        #94A3B8;\n}\n\n.sn-ep {\n  position: fixed;\n  right: 0;\n  top: 50%;\n  transform: translateY(-50%);\n  z-index: 2147483001;\n  display: flex;\n  flex-direction: row;\n  align-items: stretch;\n  background: var(--ep-surface);\n  border: 0.5px solid var(--ep-border);\n  border-right: none;\n  border-radius: var(--ep-panel-r) 0 0 var(--ep-panel-r);\n  font-family: var(--sn-assistant-font);\n  color: var(--ep-ink);\n  color-scheme: light;\n  user-select: none;\n  pointer-events: auto;\n  isolation: isolate;\n  box-shadow: -6px 0 22px rgba(15, 23, 42, 0.07), -1px 0 0 rgba(15, 23, 42, 0.05);\n}\n\n.sn-ep::before {\n  content: "";\n  position: absolute;\n  inset: -1px;\n  z-index: -1;\n  border-radius: inherit;\n  background:\n    conic-gradient(\n      from var(--sn-ep-border-angle, 0deg),\n      rgba(14, 165, 233, 0.08),\n      rgba(37, 99, 235, 0.28),\n      rgba(20, 184, 166, 0.18),\n      rgba(14, 165, 233, 0.08)\n    );\n  opacity: 0.45;\n  animation: sn-ep-border-flow 12s linear infinite;\n}\n\n.sn-ep::after {\n  content: "";\n  position: absolute;\n  inset: 1px;\n  z-index: -1;\n  border-radius: calc(var(--ep-panel-r) - 1px) 0 0 calc(var(--ep-panel-r) - 1px);\n  background:\n    linear-gradient(180deg, rgba(255,255,255,0.18), rgba(255,255,255,0.04)),\n    var(--ep-surface);\n}\n\n@property --sn-ep-border-angle {\n  syntax: "<angle>";\n  inherits: false;\n  initial-value: 0deg;\n}\n\n@keyframes sn-ep-border-flow {\n  to {\n    --sn-ep-border-angle: 360deg;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .sn-ep::before,\n  .sn-assistant-panel__generator::after {\n    animation: none;\n  }\n}\n\n.sn-ep__panel {\n  width: 0;\n  overflow: hidden;\n  display: flex;\n  flex-direction: column;\n  transition: width var(--ep-ease);\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__panel {\n  width: 52px;\n}\n\n.sn-ep[data-ep-mode="expanded"] .sn-ep__panel {\n  width: 200px;\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__panel,\n.sn-ep[data-ep-mode="expanded"] .sn-ep__panel {\n  border-right: 0.5px solid var(--ep-border);\n}\n\n.sn-ep__tab {\n  flex-shrink: 0;\n  width: 30px;\n  min-height: 82px;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  background:\n    linear-gradient(180deg, rgba(255,255,255,0.62), rgba(255,255,255,0.18)),\n    rgba(14, 165, 233, 0.05);\n  border: none;\n  cursor: grab;\n  padding: 10px 0;\n  color: color-mix(in srgb, var(--ep-neutral) 82%, var(--ep-green));\n  font-family: inherit;\n  border-radius: var(--ep-panel-r) 0 0 var(--ep-panel-r);\n  box-shadow: inset -1px 0 0 rgba(14, 165, 233, 0.12);\n  transition: color var(--ep-ease), background var(--ep-ease), box-shadow var(--ep-ease);\n}\n\n.sn-ep__tab:active {\n  cursor: grabbing;\n}\n\n.sn-ep[data-ep-mode="tab"] .sn-ep__tab {\n  border-radius: var(--ep-panel-r) 0 0 var(--ep-panel-r);\n}\n\n.sn-ep[data-ep-mode="tab"] .sn-ep__tab + .sn-ep__panel {\n  width: 0;\n}\n\n.sn-ep__tab[data-action="ep-toggle"] {\n  cursor: pointer;\n}\n\n.sn-ep__tab[data-action="ep-toggle"]:hover {\n  color: var(--ep-green);\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__tab,\n.sn-ep[data-ep-mode="expanded"] .sn-ep__tab {\n  border-radius: 0;\n}\n\n.sn-ep__tab-dot {\n  width: 7px;\n  height: 7px;\n  flex-shrink: 0;\n  border-radius: 50%;\n  background: linear-gradient(135deg, #38bdf8, #0d9488);\n  box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.12), 0 0 14px rgba(14, 165, 233, 0.34);\n}\n\n.sn-ep__tab-version {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 5px;\n  border-radius: 999px;\n  background: rgba(255, 255, 255, 0.12);\n  color: rgba(255, 255, 255, 0.92);\n  font-size: 9px;\n  font-weight: 700;\n  letter-spacing: 0.04em;\n  text-transform: none;\n}\n\n.sn-ep__tab-text {\n  font-size: 8.5px;\n  font-weight: 800;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  color: color-mix(in srgb, var(--ep-muted) 72%, var(--ep-green));\n  writing-mode: vertical-rl;\n  transform: rotate(180deg);\n  white-space: nowrap;\n  line-height: 1;\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__tab-text,\n.sn-ep[data-ep-mode="expanded"] .sn-ep__tab-text {\n  display: none;\n}\n\n.sn-ep__chevron {\n  display: block;\n  transition: transform var(--ep-ease);\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__chevron,\n.sn-ep[data-ep-mode="expanded"] .sn-ep__chevron {\n  transform: rotate(180deg);\n}\n\n.sn-ep__header {\n  display: none;\n  align-items: center;\n  gap: 6px;\n  padding: 7px 8px 6px;\n  border-bottom: 0.5px solid var(--ep-border);\n  overflow: hidden;\n  white-space: nowrap;\n  flex-shrink: 0;\n}\n\n.sn-ep__header-main {\n  flex: 1;\n  min-width: 0;\n}\n\n.sn-ep__header-actions {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.sn-ep[data-ep-mode="expanded"] .sn-ep__header {\n  display: flex;\n}\n\n.sn-ep__header-dot {\n  width: 8px;\n  height: 8px;\n  flex-shrink: 0;\n  border-radius: 50%;\n  background: var(--ep-green);\n}\n\n.sn-ep__header-title {\n  flex: 1;\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--ep-ink);\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.sn-ep__title {\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--ep-ink);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  line-height: 1.3;\n}\n\n.sn-ep__subtitle {\n  font-size: 10px;\n  font-weight: 500;\n  color: var(--ep-muted);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  line-height: 1.3;\n}\n\n.sn-ep__ticket-context {\n  margin-top: 4px;\n  font-size: 10px;\n  font-weight: 600;\n  color: var(--ep-muted);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.sn-ep__version {\n  flex-shrink: 0;\n  padding: 2px 6px;\n  border-radius: 999px;\n  background: var(--sn-assistant-accent-soft);\n  color: var(--sn-assistant-accent);\n  font-size: 9px;\n  font-weight: 700;\n  letter-spacing: 0.03em;\n  text-transform: none;\n}\n\n.sn-ep__header-btn {\n  flex-shrink: 0;\n  width: 20px;\n  height: 20px;\n  display: grid;\n  place-items: center;\n  border-radius: 50%;\n  border: none;\n  background: transparent;\n  color: var(--ep-muted);\n  cursor: pointer;\n  padding: 0;\n  font-size: 14px;\n  font-family: inherit;\n  line-height: 1;\n  transition: background var(--ep-ease), color var(--ep-ease);\n}\n\n.sn-ep__header-btn:hover {\n  background: var(--ep-neutral-bg);\n  color: var(--ep-ink);\n}\n\n.sn-ep__header-btn--close:hover {\n  background: var(--ep-red-bg);\n  color: var(--ep-red);\n}\n\n/* Footer actions container */\n.sn-ep__footer-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  padding: 0 4px;\n}\n\n.sn-ep__icon-btn {\n  width: 28px;\n  height: 28px;\n  min-width: 28px;\n  min-height: 28px;\n\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n\n  border: none;\n  border-radius: 10px;\n\n  background: transparent;\n  color: var(--ep-muted);\n\n  cursor: pointer;\n  padding: 0;\n\n  /* suavidad + microinteracci\xF3n */\n  transition:\n    background 0.16s ease,\n    color 0.16s ease,\n    transform 0.14s ease,\n    box-shadow 0.16s ease,\n    border-color 0.16s ease;\n\n  /* evita deformaciones */\n  flex-shrink: 0;\n  position: relative;\n}\n\n/* hover m\xE1s moderno con efecto subtle \u2014 SOLO para botones sin colores espec\xEDficos */\n.sn-ep__icon-btn:hover {\n  transform: translateY(-2px);\n}\n\n/* Hover gen\xE9rico SOLO si no tiene data-action espec\xEDfico */\n.sn-ep__icon-btn:not([data-action]):hover,\n.sn-ep__icon-btn[data-action=""]:hover {\n  background: var(--ep-neutral-bg);\n  color: var(--ep-ink);\n  box-shadow: 0 4px 12px rgba(0,0,0,0.14);\n}\n\n/* feedback al click - efecto press */\n.sn-ep__icon-btn:active {\n  transform: scale(0.88) translateY(1px);\n  box-shadow: inset 0 1px 3px rgba(0,0,0,0.20), 0 1px 2px rgba(0,0,0,0.10);\n}\n\n/* estado activo m\xE1s visible */\n.sn-ep__icon-btn.is-active {\n  background: var(--ep-green-bg);\n  color: var(--ep-green);\n\n  /* glow suave con borde visible */\n  box-shadow:\n    0 0 0 2px var(--ep-bg, #fff),\n    0 0 0 3px var(--ep-green),\n    0 2px 8px rgba(22, 163, 74, 0.20);\n}\n\n.sn-ep__icon-btn.is-active:hover {\n  background: var(--ep-green-bg);\n  transform: translateY(-2px);\n  box-shadow:\n    0 0 0 2px var(--ep-bg, #fff),\n    0 0 0 3px var(--ep-green),\n    0 4px 12px rgba(22, 163, 74, 0.28);\n}\n\n/* accesibilidad (muy importante en SN) */\n.sn-ep__icon-btn:focus-visible {\n  outline: none;\n  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35), inset 0 0 0 1px rgba(37, 99, 235, 0.50);\n}\n\n/* When pin is active AND focused, preserve the green ring alongside the blue focus ring. */\n.sn-ep__icon-btn[data-action="ep-pin"].is-active:focus-visible {\n  box-shadow:\n    0 0 0 2px var(--ep-bg, #fff),\n    0 0 0 3px #16a34a,\n    0 0 0 5px rgba(37, 99, 235, 0.35);\n}\n\n/* When pinned the close button unpins+closes \u2014 keep it clickable, just dim it slightly. */\n.sn-ep[data-ep-pinned="true"] .sn-ep__icon-btn--header {\n  opacity: 0.6;\n}\n\n/* Header Settings Button */\n.sn-ep__icon-btn--header {\n  width: 26px;\n  height: 26px;\n  min-width: 26px;\n  min-height: 26px;\n  border-radius: 8px;\n  color: var(--ep-ink);\n  opacity: 0.7;\n}\n\n.sn-ep__icon-btn--header:hover {\n  opacity: 1;\n  background: var(--ep-neutral-bg);\n  transform: none;  /* No elevation in header */\n  box-shadow: none;\n}\n\n.sn-ep__icon-btn--header:active {\n  transform: scale(0.9);\n  opacity: 1;\n}\n\n/* Pin button: small notification dot anchored to the corner when locked,\n   so the user has a clear "this stays open" cue beyond the filled glyph. */\n.sn-ep__icon-btn--pin {\n  position: relative;\n}\n\n.sn-ep__icon-btn--pin.is-active::after {\n  content: "";\n  position: absolute;\n  top: 2px;\n  right: 2px;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--ep-green, #16a34a);\n  box-shadow: 0 0 0 2px var(--ep-bg, #fff);\n}\n\n/* Footer button colors \u2014 specific semantic coloring */\n\n/* Close button: RED */\n.sn-ep__icon-btn[data-action="ep-close"] {\n  color: var(--ep-muted);\n}\n\n.sn-ep__icon-btn[data-action="ep-close"]:hover {\n  background: rgba(220, 38, 38, 0.12);\n  color: #dc2626;\n  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.25);\n}\n\n.sn-ep__icon-btn[data-action="ep-close"]:active {\n  box-shadow: inset 0 1px 3px rgba(220, 38, 38, 0.30), 0 1px 2px rgba(220, 38, 38, 0.15);\n  color: #b91c1c;\n}\n\n/* Pin button: GREEN */\n.sn-ep__icon-btn[data-action="ep-pin"] {\n  color: var(--ep-muted);\n}\n\n.sn-ep__icon-btn[data-action="ep-pin"]:hover {\n  background: rgba(22, 163, 74, 0.12);\n  color: #16a34a;\n  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.25);\n}\n\n.sn-ep__icon-btn[data-action="ep-pin"].is-active {\n  color: #16a34a;\n  background: rgba(22, 163, 74, 0.12);\n  box-shadow: 0 0 0 2px var(--ep-bg, #fff), 0 0 0 3px #16a34a, 0 2px 8px rgba(22, 163, 74, 0.20);\n}\n\n.sn-ep__icon-btn[data-action="ep-pin"].is-active:hover {\n  box-shadow: 0 0 0 2px var(--ep-bg, #fff), 0 0 0 3px #16a34a, 0 4px 12px rgba(22, 163, 74, 0.28);\n}\n\n.sn-ep__icon-btn[data-action="ep-pin"]:active {\n  box-shadow: inset 0 1px 3px rgba(22, 163, 74, 0.30), 0 1px 2px rgba(22, 163, 74, 0.15);\n  color: #15803d;\n}\n\n/* Edit button: BLUE */\n.sn-ep__icon-btn[data-action="ep-edit"] {\n  color: var(--ep-muted);\n}\n\n.sn-ep__icon-btn[data-action="ep-edit"]:hover {\n  background: rgba(37, 99, 235, 0.12);\n  color: #2563eb;\n  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);\n}\n\n.sn-ep__icon-btn[data-action="ep-edit"].is-active {\n  color: #2563eb;\n  background: rgba(37, 99, 235, 0.12);\n  box-shadow: 0 0 0 2px var(--ep-bg, #fff), 0 0 0 3px #2563eb, 0 2px 8px rgba(37, 99, 235, 0.20);\n}\n\n.sn-ep__icon-btn[data-action="ep-edit"].is-active:hover {\n  box-shadow: 0 0 0 2px var(--ep-bg, #fff), 0 0 0 3px #2563eb, 0 4px 12px rgba(37, 99, 235, 0.28);\n}\n\n.sn-ep__icon-btn[data-action="ep-edit"]:active {\n  box-shadow: inset 0 1px 3px rgba(37, 99, 235, 0.30), 0 1px 2px rgba(37, 99, 235, 0.15);\n  color: #1d4ed8;\n}\n\n.sn-ep__actions {\n  flex: 1;\n  display: flex;\n  flex-direction: column;\n  padding: 6px;\n  overflow: hidden;\n}\n\n/* Phase B: action grouping \u2014 each section gets a small uppercase header\n   and a subtle separator above (except the first one). Headers stay\n   muted so the buttons remain the visual focus. */\n.sn-ep__group {\n  display: flex;\n  flex-direction: column;\n  padding: 6px 0 4px;\n  border-top: 1px solid var(--ep-divider, rgba(15, 23, 42, 0.06));\n}\n\n.sn-ep__group:first-child {\n  border-top: 0;\n  padding-top: 0;\n}\n\n.sn-ep__group-header {\n  font-size: 9.5px;\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  color: color-mix(in srgb, var(--ep-muted, #64748b) 88%, var(--ep-ink));\n  padding: 4px 8px 5px;\n  text-transform: none;\n  user-select: none;\n}\n\n.sn-ep__group-buttons {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n}\n\n.sn-ep__action-row {\n  display: grid;\n  grid-template-columns: 1fr 42px;\n  gap: 6px;\n  align-items: stretch;\n}\n\n/* Tighten the icon-only / collapsed mode: in tab/icons mode the section\n   labels would just push everything down for no value. Hide them when\n   the panel is in icons-only mode. */\n[data-ep-mode="icons"] .sn-ep__group-header,\n[data-ep-mode="tab"] .sn-ep__group-header {\n  display: none;\n}\n\n[data-ep-mode="icons"] .sn-ep__group,\n[data-ep-mode="tab"] .sn-ep__group {\n  padding: 2px 0;\n  border-top: 0;\n}\n\n.sn-ep__action {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  padding: 7px 9px;\n  border-radius: 9px;\n  cursor: pointer;\n  border: none;\n  background: transparent;\n  text-align: left;\n  font-family: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  transition:\n    background var(--ep-ease),\n    transform 100ms ease;\n  width: 100%;\n  overflow: hidden;\n  white-space: nowrap;\n  color: var(--ep-ink);\n}\n\n.sn-ep__action:hover {\n  background: color-mix(in srgb, var(--ep-ink) 4%, transparent);\n}\n\n.sn-ep__action:active {\n  transform: scale(0.99);\n}\n\n.sn-ep__action--mini-bolt {\n  min-width: 42px;\n  width: 42px;\n  padding: 0;\n  justify-content: center;\n}\n\n.sn-ep__action--mini-bolt .sn-ep__text {\n  display: none;\n}\n\n/* \u2500\u2500\u2500 Generate notes dropdown (Work Notes lightning menu) \u2500\u2500\u2500 */\n.sn-ep__generate-menu {\n  display: none;\n  flex-direction: column;\n  background: var(--ep-surface);\n  border: 1px solid var(--ep-border);\n  border-radius: var(--ep-icon-r);\n  overflow: hidden;\n  margin-bottom: 2px;\n  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);\n}\n\n.sn-ep__generate-menu.is-open {\n  display: flex;\n}\n\n.sn-ep__generate-item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 7px 10px;\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--ep-ink);\n  background: transparent;\n  border: none;\n  border-top: 1px solid var(--ep-border);\n  cursor: pointer;\n  text-align: left;\n  width: 100%;\n  font-family: inherit;\n  transition: background var(--ep-ease);\n  white-space: nowrap;\n  overflow: hidden;\n}\n\n.sn-ep__generate-item:first-child {\n  border-top: none;\n}\n\n.sn-ep__generate-item:hover {\n  background: var(--ep-neutral-bg);\n}\n\n.sn-ep__generate-item .sn-ep__icon {\n  flex-shrink: 0;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  opacity: 0.7;\n}\n\n.sn-ep__generate-item .sn-ep__icon svg {\n  width: 14px;\n  height: 14px;\n}\n\n.sn-ep__action:hover {\n  background: var(--ep-neutral-bg);\n}\n\n.sn-ep__generate-section-label {\n  padding: 4px 10px 2px;\n  font-size: 10px;\n  font-weight: 700;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  color: var(--ep-muted, #94a3b8);\n  background: transparent;\n  border-top: 1px solid var(--ep-border);\n}\n\n.sn-ep__generate-section-label:first-child {\n  border-top: none;\n}\n\n.sn-ep__generate-divider {\n  height: 0;\n  border-top: 1px solid var(--ep-border);\n  margin: 2px 0;\n}\n\n.sn-ep__generate-item--template {\n  font-size: 11.5px;\n  font-weight: 500;\n  max-width: 100%;\n}\n\n.sn-ep__generate-item--template span:last-child {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.sn-ep[style*="--btn-opacity"] .sn-ep__action--draft { background: rgba(37, 99, 235, calc(0.12 * var(--btn-opacity, 1))); }\n.sn-ep[style*="--btn-opacity"] .sn-ep__action--work-notes { background: rgba(13, 148, 136, calc(0.12 * var(--btn-opacity, 1))); }\n.sn-ep[style*="--btn-opacity"] .sn-ep__action--reminder { background: rgba(245, 158, 11, calc(0.144 * var(--btn-opacity, 1))); }\n.sn-ep[style*="--btn-opacity"] .sn-ep__action--agenda { background: rgba(59, 130, 246, calc(0.12 * var(--btn-opacity, 1))); }\n.sn-ep[style*="--btn-opacity"] .sn-ep__action--pdf { background: rgba(168, 85, 247, calc(0.12 * var(--btn-opacity, 1))); }\n.sn-ep[style*="--btn-opacity"] .sn-ep__action--links { background: rgba(20, 184, 166, calc(0.12 * var(--btn-opacity, 1))); }\n.sn-ep[style*="--btn-opacity"] .sn-ep__action--user-tickets { background: rgba(14, 165, 233, calc(0.12 * var(--btn-opacity, 1))); }\n.sn-ep[style*="--btn-opacity"] .sn-ep__action--find-ci { background: rgba(34, 197, 94, calc(0.12 * var(--btn-opacity, 1))); }\n.sn-ep[style*="--btn-opacity"] .sn-ep__action--settings { background: rgba(100, 116, 139, calc(0.144 * var(--btn-opacity, 1))); }\n.sn-ep[style*="--btn-opacity"] .sn-ep__action--danger { background: rgba(239, 68, 68, calc(0.144 * var(--btn-opacity, 1))); }\n\n.sn-ep__action--draft { background: rgba(37, 99, 235, 0.12); }\n.sn-ep__action--work-notes { background: rgba(13, 148, 136, 0.12); }\n.sn-ep__action--reminder { background: rgba(245, 158, 11, 0.144); }\n.sn-ep__action--agenda { background: rgba(59, 130, 246, 0.12); }\n.sn-ep__action--pdf { background: rgba(168, 85, 247, 0.12); }\n.sn-ep__action--links { background: rgba(20, 184, 166, 0.12); }\n.sn-ep__action--user-tickets { background: rgba(14, 165, 233, 0.12); }\n.sn-ep__action--find-ci { background: rgba(34, 197, 94, 0.12); }\n.sn-ep__action--settings { background: rgba(100, 116, 139, 0.144); }\n.sn-ep__action--danger { background: rgba(239, 68, 68, 0.144); }\n\n.sn-ep__action.is-dragging {\n  opacity: 0.50;\n  background: var(--ep-neutral-bg);\n}\n\n.sn-ep__hide-btn {\n  width: 22px;\n  height: 22px;\n  flex-shrink: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  border: 1px solid var(--ep-border);\n  border-radius: 6px;\n  background: transparent;\n  color: var(--ep-muted);\n  cursor: pointer;\n  padding: 0;\n}\n\n.sn-ep__hide-btn:hover {\n  color: var(--ep-red);\n  border-color: rgba(165, 40, 40, 0.35);\n  background: var(--ep-red-bg);\n}\n\n.sn-ep__icon {\n  width: 28px;\n  height: 28px;\n  flex-shrink: 0;\n  display: grid;\n  place-items: center;\n  border-radius: var(--ep-icon-r);\n  background: var(--ep-neutral-bg);\n  color: var(--ep-neutral);\n}\n\n/* Per-button custom color override \u2014 set via --btn-color inline style */\n.sn-ep__action[style*="--btn-color"] .sn-ep__icon {\n  background: color-mix(in srgb, var(--btn-color) 15%, transparent) !important;\n  color: var(--btn-color) !important;\n}\n.sn-ep__action[style*="--btn-color"]:hover {\n  background: color-mix(in srgb, var(--btn-color) 8%, transparent);\n}\n\n.sn-ep__action--active .sn-ep__icon {\n  background: var(--ep-green-bg);\n  color: var(--ep-green);\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--draft,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--draft {\n  background: rgba(37, 99, 235, 0.12);\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--draft .sn-ep__icon,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--draft .sn-ep__icon {\n  background: rgba(37, 99, 235, 0.12);\n  color: #2563eb;\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--reminder,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--reminder {\n  background: rgba(245, 158, 11, 0.144);\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--reminder .sn-ep__icon,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--reminder .sn-ep__icon {\n  background: rgba(37, 99, 235, 0.10);\n  color: #3b82f6;\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--work-notes,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--work-notes {\n  background: rgba(13, 148, 136, 0.12);\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--work-notes .sn-ep__icon,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--work-notes .sn-ep__icon {\n  background: rgba(100, 116, 139, 0.12);\n  color: #64748b;\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--agenda,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--agenda {\n  background: rgba(59, 130, 246, 0.12);\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--agenda .sn-ep__icon,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--agenda .sn-ep__icon {\n  background: rgba(15, 23, 42, 0.06);\n  color: #334155;\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--pdf,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--pdf {\n  background: rgba(168, 85, 247, 0.12);\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--pdf .sn-ep__icon,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--pdf .sn-ep__icon {\n  background: rgba(220, 38, 38, 0.10);\n  color: #b91c1c;\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--settings,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--settings {\n  background: rgba(100, 116, 139, 0.144);\n}\n\n.sn-ep[data-button-theme="soft"] .sn-ep__action--settings .sn-ep__icon,\n.sn-ep[data-button-theme="subtle"] .sn-ep__action--settings .sn-ep__icon {\n  background: rgba(100, 116, 139, 0.08);\n  color: #64748b;\n}\n\n.sn-ep[data-button-theme="classic"] .sn-ep__action--draft .sn-ep__icon,\n.sn-ep[data-button-theme="classic"] .sn-ep__action--reminder .sn-ep__icon,\n.sn-ep[data-button-theme="classic"] .sn-ep__action--agenda .sn-ep__icon,\n.sn-ep[data-button-theme="classic"] .sn-ep__action--work-notes .sn-ep__icon,\n.sn-ep[data-button-theme="classic"] .sn-ep__action--pdf .sn-ep__icon,\n.sn-ep[data-button-theme="classic"] .sn-ep__action--settings .sn-ep__icon {\n  background: var(--ep-neutral-bg);\n  color: var(--ep-neutral);\n}\n\n/* \u2500\u2500 Launcher button style: Cards (data-button-theme="soft") \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   White cards with a border and a soft shadow. The per-category icon\n   tint is kept so each card still reads at a glance. */\n.sn-ep[data-button-theme="soft"] .sn-ep__action {\n  background: var(--ep-surface, #ffffff) !important;\n  border: 1px solid var(--ep-border) !important;\n  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;\n}\n.sn-ep[data-button-theme="soft"] .sn-ep__action:hover {\n  border-color: var(--ep-neutral) !important;\n  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.13) !important;\n}\n\n/* \u2500\u2500 Launcher button style: Flat (data-button-theme="classic") \u2500\u2500\u2500\u2500\u2500\n   Minimal \u2014 transparent buttons and neutral monochrome icons; colour\n   appears only on hover. */\n.sn-ep[data-button-theme="classic"] .sn-ep__action {\n  background: transparent !important;\n  border: none !important;\n  box-shadow: none !important;\n}\n.sn-ep[data-button-theme="classic"] .sn-ep__action:hover {\n  background: var(--ep-neutral-bg) !important;\n}\n.sn-ep[data-button-theme="classic"] .sn-ep__icon {\n  background: var(--ep-neutral-bg) !important;\n  color: var(--ep-neutral) !important;\n}\n\n.sn-ep__action--danger .sn-ep__icon {\n  background: var(--ep-red-bg);\n  color: var(--ep-red);\n}\n\n.sn-ep__action--dim {\n  opacity: 0.40;\n}\n\n.sn-ep__text {\n  flex: 1;\n  display: flex;\n  align-items: center;\n  min-width: 0;\n}\n\n.sn-ep__label {\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ep-ink);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.sn-ep__badge {\n  flex-shrink: 0;\n  font-size: 9px;\n  font-weight: 700;\n  color: var(--ep-green);\n  background: var(--ep-green-bg);\n  border: 1px solid var(--ep-green-border);\n  padding: 2px 6px;\n  border-radius: 4px;\n  letter-spacing: 0.05em;\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__text,\n.sn-ep[data-ep-mode="icons"] .sn-ep__badge {\n  display: none;\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__actions {\n  padding: 4px;\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__action {\n  justify-content: center;\n  padding: 6px 0;\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__footer {\n  display: flex;\n  justify-content: center;\n  padding: 5px 4px;\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__version,\n.sn-ep[data-ep-mode="icons"] .sn-ep__icon-btn[data-action="open-settings"],\n.sn-ep[data-ep-mode="icons"] .sn-ep__icon-btn[data-action="ep-pin"],\n.sn-ep[data-ep-mode="icons"] .sn-ep__icon-btn[data-action="ep-edit"] {\n  display: none;\n}\n\n.sn-ep[data-ep-mode="icons"] .sn-ep__footer-actions {\n  padding: 0;\n}\n\n.sn-ep__divider {\n  height: 0.5px;\n  background: var(--ep-border);\n  margin: 2px 6px;\n  flex-shrink: 0;\n}\n\n.sn-ep__resize {\n  flex-shrink: 0;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 8px;\n  border: none;\n  border-top: 0.5px solid var(--ep-border);\n  background: transparent;\n  cursor: pointer;\n  color: var(--ep-muted);\n  width: 100%;\n  font-family: inherit;\n  transition: background var(--ep-ease), color var(--ep-ease);\n}\n\n.sn-ep__resize:hover {\n  background: var(--ep-neutral-bg);\n  color: var(--ep-ink);\n}\n\n.sn-ep__resize-icon {\n  display: block;\n  transition: transform var(--ep-ease);\n  transform: rotate(-90deg);\n}\n\n.sn-ep[data-ep-mode="expanded"] .sn-ep__resize-icon {\n  transform: rotate(90deg);\n}\n\n/* \u2500\u2500 Left-edge variant \u2500\u2500 */\n.sn-ep--left {\n  right: auto;\n  left: 0;\n  flex-direction: row-reverse;\n  border-radius: 0 var(--ep-panel-r) var(--ep-panel-r) 0;\n  border-left: none;\n  border-right: 0.5px solid var(--ep-border);\n  box-shadow: 10px 0 30px rgba(15, 23, 42, 0.10), 1px 0 4px rgba(15, 23, 42, 0.08);\n}\n\n.sn-ep--left::after {\n  border-radius: 0 calc(var(--ep-panel-r) - 1px) calc(var(--ep-panel-r) - 1px) 0;\n}\n\n.sn-ep--left .sn-ep__tab {\n  border-radius: 0 var(--ep-panel-r) var(--ep-panel-r) 0;\n  box-shadow: inset 1px 0 0 rgba(14, 165, 233, 0.12);\n}\n\n.sn-ep--left .sn-ep__tab:hover {\n  box-shadow: inset 1px 0 0 rgba(14, 165, 233, 0.24), 0 0 18px rgba(14, 165, 233, 0.16);\n}\n\n.sn-ep--left[data-ep-mode="icons"] .sn-ep__tab,\n.sn-ep--left[data-ep-mode="expanded"] .sn-ep__tab {\n  border-radius: 0;\n}\n\n.sn-ep--left[data-ep-mode="icons"] .sn-ep__panel,\n.sn-ep--left[data-ep-mode="expanded"] .sn-ep__panel {\n  border-right: none;\n  border-left: 0.5px solid var(--ep-border);\n}\n\n.sn-ep--left .sn-ep__chevron {\n  transform: rotate(180deg);\n}\n\n.sn-ep--left[data-ep-mode="icons"] .sn-ep__chevron,\n.sn-ep--left[data-ep-mode="expanded"] .sn-ep__chevron {\n  transform: rotate(0deg);\n}\n\n.sn-ep--left .sn-ep__resize-icon {\n  transform: rotate(90deg);\n}\n\n.sn-ep--left[data-ep-mode="expanded"] .sn-ep__resize-icon {\n  transform: rotate(-90deg);\n}\n';
+  var edgePanel_default = `/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+   EDGE PANEL  (Samsung Edge Panel style)
+   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+:root {
+  --ep-green:        #1A9E72;
+  --ep-green-bg:     #E6F5EF;
+  --ep-green-border: rgba(26, 158, 114, 0.26);
+  --ep-red:          #A52828;
+  --ep-red-bg:       #FDEAEA;
+  --ep-neutral:      #6B7280;
+  --ep-neutral-bg:   #F3F4F6;
+  --ep-surface:      #FFFFFF;
+  --ep-border:       rgba(0, 0, 0, 0.08);
+  --ep-ink:          #111827;
+  --ep-muted:        #6B7280;
+  --ep-icon-r:       8px;
+  --ep-panel-r:      12px;
+  --ep-ease:         140ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+   PANEL THEME OPTIONS
+   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.sn-assistant-theme-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 2px solid var(--sn-assistant-border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 160ms ease;
+  background: transparent;
+}
+
+.sn-assistant-theme-option:hover {
+  border-color: var(--sn-assistant-accent);
+  background: var(--sn-assistant-accent-soft);
+}
+
+.sn-assistant-theme-option.is-selected {
+  border-color: var(--sn-assistant-accent);
+  background: var(--sn-assistant-accent-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sn-assistant-accent) 20%, transparent);
+}
+
+.sn-assistant-theme-option__swatch {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.sn-assistant-theme-option__label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sn-assistant-ink);
+}
+
+/* \u2500\u2500 Dark theme \u2500\u2500 */
+:root[data-ep-theme="dark"] {
+  --ep-green:        #10B981;
+  --ep-green-bg:     rgba(16, 185, 129, 0.15);
+  --ep-green-border: rgba(16, 185, 129, 0.28);
+  --ep-red:          #F87171;
+  --ep-red-bg:       rgba(248, 113, 113, 0.12);
+  --ep-neutral:      #9CA3AF;
+  --ep-neutral-bg:   #374151;
+  --ep-surface:      #1F2937;
+  --ep-border:       rgba(255, 255, 255, 0.10);
+  --ep-ink:          #F3F4F6;
+  --ep-muted:        #9CA3AF;
+}
+
+/* \u2500\u2500 Midnight Steel theme \u2500\u2500 */
+:root[data-ep-theme="midnightSteel"] {
+  --ep-green:        #0EA5E9;
+  --ep-green-bg:     rgba(14, 165, 233, 0.12);
+  --ep-green-border: rgba(14, 165, 233, 0.24);
+  --ep-red:          #EF4444;
+  --ep-red-bg:       rgba(239, 68, 68, 0.12);
+  --ep-neutral:      #64748B;
+  --ep-neutral-bg:   #1E293B;
+  --ep-surface:      #0F172A;
+  --ep-border:       rgba(51, 65, 85, 0.4);
+  --ep-ink:          #E2E8F0;
+  --ep-muted:        #94A3B8;
+}
+
+.sn-ep {
+  position: fixed;
+  /* Stay clear of the form's own scrollbar (set by launcherViewport.js). */
+  right: var(--ep-scrollbar-w, 0px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2147483001;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  background: var(--ep-surface);
+  border: 0.5px solid var(--ep-border);
+  border-right: none;
+  border-radius: var(--ep-panel-r) 0 0 var(--ep-panel-r);
+  font-family: var(--sn-assistant-font);
+  color: var(--ep-ink);
+  color-scheme: light;
+  user-select: none;
+  pointer-events: auto;
+  isolation: isolate;
+  box-shadow: -6px 0 22px rgba(15, 23, 42, 0.07), -1px 0 0 rgba(15, 23, 42, 0.05);
+}
+
+.sn-ep::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    conic-gradient(
+      from var(--sn-ep-border-angle, 0deg),
+      rgba(14, 165, 233, 0.08),
+      rgba(37, 99, 235, 0.28),
+      rgba(20, 184, 166, 0.18),
+      rgba(14, 165, 233, 0.08)
+    );
+  opacity: 0.45;
+  animation: sn-ep-border-flow 12s linear infinite;
+}
+
+.sn-ep::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  border-radius: calc(var(--ep-panel-r) - 1px) 0 0 calc(var(--ep-panel-r) - 1px);
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.18), rgba(255,255,255,0.04)),
+    var(--ep-surface);
+}
+
+@property --sn-ep-border-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes sn-ep-border-flow {
+  to {
+    --sn-ep-border-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sn-ep::before,
+  .sn-assistant-panel__generator::after {
+    animation: none;
+  }
+}
+
+.sn-ep__panel {
+  width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: width var(--ep-ease);
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__panel {
+  width: 52px;
+}
+
+.sn-ep[data-ep-mode="expanded"] .sn-ep__panel {
+  width: 200px;
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__panel,
+.sn-ep[data-ep-mode="expanded"] .sn-ep__panel {
+  border-right: 0.5px solid var(--ep-border);
+}
+
+.sn-ep__tab {
+  flex-shrink: 0;
+  width: 30px;
+  min-height: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.62), rgba(255,255,255,0.18)),
+    rgba(14, 165, 233, 0.05);
+  border: none;
+  cursor: grab;
+  padding: 10px 0;
+  color: color-mix(in srgb, var(--ep-neutral) 82%, var(--ep-green));
+  font-family: inherit;
+  border-radius: var(--ep-panel-r) 0 0 var(--ep-panel-r);
+  box-shadow: inset -1px 0 0 rgba(14, 165, 233, 0.12);
+  transition: color var(--ep-ease), background var(--ep-ease), box-shadow var(--ep-ease);
+}
+
+.sn-ep__tab:active {
+  cursor: grabbing;
+}
+
+.sn-ep[data-ep-mode="tab"] .sn-ep__tab {
+  border-radius: var(--ep-panel-r) 0 0 var(--ep-panel-r);
+}
+
+.sn-ep[data-ep-mode="tab"] .sn-ep__tab + .sn-ep__panel {
+  width: 0;
+}
+
+.sn-ep__tab[data-action="ep-toggle"] {
+  cursor: pointer;
+}
+
+.sn-ep__tab[data-action="ep-toggle"]:hover {
+  color: var(--ep-green);
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__tab,
+.sn-ep[data-ep-mode="expanded"] .sn-ep__tab {
+  border-radius: 0;
+}
+
+.sn-ep__tab-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #38bdf8, #0d9488);
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.12), 0 0 14px rgba(14, 165, 233, 0.34);
+}
+
+.sn-ep__tab-version {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+
+.sn-ep__tab-text {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--ep-muted) 72%, var(--ep-green));
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__tab-text,
+.sn-ep[data-ep-mode="expanded"] .sn-ep__tab-text {
+  display: none;
+}
+
+.sn-ep__chevron {
+  display: block;
+  transition: transform var(--ep-ease);
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__chevron,
+.sn-ep[data-ep-mode="expanded"] .sn-ep__chevron {
+  transform: rotate(180deg);
+}
+
+.sn-ep__header {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px 6px;
+  border-bottom: 0.5px solid var(--ep-border);
+  overflow: hidden;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sn-ep__header-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.sn-ep__header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sn-ep[data-ep-mode="expanded"] .sn-ep__header {
+  display: flex;
+}
+
+.sn-ep__header-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--ep-green);
+}
+
+.sn-ep__header-title {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ep-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sn-ep__title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ep-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+
+.sn-ep__subtitle {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ep-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+
+.sn-ep__ticket-context {
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ep-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sn-ep__version {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--sn-assistant-accent-soft);
+  color: var(--sn-assistant-accent);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: none;
+}
+
+.sn-ep__header-btn {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--ep-muted);
+  cursor: pointer;
+  padding: 0;
+  font-size: 14px;
+  font-family: inherit;
+  line-height: 1;
+  transition: background var(--ep-ease), color var(--ep-ease);
+}
+
+.sn-ep__header-btn:hover {
+  background: var(--ep-neutral-bg);
+  color: var(--ep-ink);
+}
+
+.sn-ep__header-btn--close:hover {
+  background: var(--ep-red-bg);
+  color: var(--ep-red);
+}
+
+/* Footer actions container */
+.sn-ep__footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+
+.sn-ep__icon-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  border: none;
+  border-radius: 10px;
+
+  background: transparent;
+  color: var(--ep-muted);
+
+  cursor: pointer;
+  padding: 0;
+
+  /* suavidad + microinteracci\xF3n */
+  transition:
+    background 0.16s ease,
+    color 0.16s ease,
+    transform 0.14s ease,
+    box-shadow 0.16s ease,
+    border-color 0.16s ease;
+
+  /* evita deformaciones */
+  flex-shrink: 0;
+  position: relative;
+}
+
+/* hover m\xE1s moderno con efecto subtle \u2014 SOLO para botones sin colores espec\xEDficos */
+.sn-ep__icon-btn:hover {
+  transform: translateY(-2px);
+}
+
+/* Hover gen\xE9rico SOLO si no tiene data-action espec\xEDfico */
+.sn-ep__icon-btn:not([data-action]):hover,
+.sn-ep__icon-btn[data-action=""]:hover {
+  background: var(--ep-neutral-bg);
+  color: var(--ep-ink);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.14);
+}
+
+/* feedback al click - efecto press */
+.sn-ep__icon-btn:active {
+  transform: scale(0.88) translateY(1px);
+  box-shadow: inset 0 1px 3px rgba(0,0,0,0.20), 0 1px 2px rgba(0,0,0,0.10);
+}
+
+/* estado activo m\xE1s visible */
+.sn-ep__icon-btn.is-active {
+  background: var(--ep-green-bg);
+  color: var(--ep-green);
+
+  /* glow suave con borde visible */
+  box-shadow:
+    0 0 0 2px var(--ep-bg, #fff),
+    0 0 0 3px var(--ep-green),
+    0 2px 8px rgba(22, 163, 74, 0.20);
+}
+
+.sn-ep__icon-btn.is-active:hover {
+  background: var(--ep-green-bg);
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 2px var(--ep-bg, #fff),
+    0 0 0 3px var(--ep-green),
+    0 4px 12px rgba(22, 163, 74, 0.28);
+}
+
+/* accesibilidad (muy importante en SN) */
+.sn-ep__icon-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35), inset 0 0 0 1px rgba(37, 99, 235, 0.50);
+}
+
+/* When pin is active AND focused, preserve the green ring alongside the blue focus ring. */
+.sn-ep__icon-btn[data-action="ep-pin"].is-active:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--ep-bg, #fff),
+    0 0 0 3px #16a34a,
+    0 0 0 5px rgba(37, 99, 235, 0.35);
+}
+
+/* When pinned the close button unpins+closes \u2014 keep it clickable, just dim it slightly. */
+.sn-ep[data-ep-pinned="true"] .sn-ep__icon-btn--header {
+  opacity: 0.6;
+}
+
+/* Header Settings Button */
+.sn-ep__icon-btn--header {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 8px;
+  color: var(--ep-ink);
+  opacity: 0.7;
+}
+
+.sn-ep__icon-btn--header:hover {
+  opacity: 1;
+  background: var(--ep-neutral-bg);
+  transform: none;  /* No elevation in header */
+  box-shadow: none;
+}
+
+.sn-ep__icon-btn--header:active {
+  transform: scale(0.9);
+  opacity: 1;
+}
+
+/* Pin button: small notification dot anchored to the corner when locked,
+   so the user has a clear "this stays open" cue beyond the filled glyph. */
+.sn-ep__icon-btn--pin {
+  position: relative;
+}
+
+.sn-ep__icon-btn--pin.is-active::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ep-green, #16a34a);
+  box-shadow: 0 0 0 2px var(--ep-bg, #fff);
+}
+
+/* Footer button colors \u2014 specific semantic coloring */
+
+/* Close button: RED */
+.sn-ep__icon-btn[data-action="ep-close"] {
+  color: var(--ep-muted);
+}
+
+.sn-ep__icon-btn[data-action="ep-close"]:hover {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.25);
+}
+
+.sn-ep__icon-btn[data-action="ep-close"]:active {
+  box-shadow: inset 0 1px 3px rgba(220, 38, 38, 0.30), 0 1px 2px rgba(220, 38, 38, 0.15);
+  color: #b91c1c;
+}
+
+/* Pin button: GREEN */
+.sn-ep__icon-btn[data-action="ep-pin"] {
+  color: var(--ep-muted);
+}
+
+.sn-ep__icon-btn[data-action="ep-pin"]:hover {
+  background: rgba(22, 163, 74, 0.12);
+  color: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.25);
+}
+
+.sn-ep__icon-btn[data-action="ep-pin"].is-active {
+  color: #16a34a;
+  background: rgba(22, 163, 74, 0.12);
+  box-shadow: 0 0 0 2px var(--ep-bg, #fff), 0 0 0 3px #16a34a, 0 2px 8px rgba(22, 163, 74, 0.20);
+}
+
+.sn-ep__icon-btn[data-action="ep-pin"].is-active:hover {
+  box-shadow: 0 0 0 2px var(--ep-bg, #fff), 0 0 0 3px #16a34a, 0 4px 12px rgba(22, 163, 74, 0.28);
+}
+
+.sn-ep__icon-btn[data-action="ep-pin"]:active {
+  box-shadow: inset 0 1px 3px rgba(22, 163, 74, 0.30), 0 1px 2px rgba(22, 163, 74, 0.15);
+  color: #15803d;
+}
+
+/* Edit button: BLUE */
+.sn-ep__icon-btn[data-action="ep-edit"] {
+  color: var(--ep-muted);
+}
+
+.sn-ep__icon-btn[data-action="ep-edit"]:hover {
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+}
+
+.sn-ep__icon-btn[data-action="ep-edit"].is-active {
+  color: #2563eb;
+  background: rgba(37, 99, 235, 0.12);
+  box-shadow: 0 0 0 2px var(--ep-bg, #fff), 0 0 0 3px #2563eb, 0 2px 8px rgba(37, 99, 235, 0.20);
+}
+
+.sn-ep__icon-btn[data-action="ep-edit"].is-active:hover {
+  box-shadow: 0 0 0 2px var(--ep-bg, #fff), 0 0 0 3px #2563eb, 0 4px 12px rgba(37, 99, 235, 0.28);
+}
+
+.sn-ep__icon-btn[data-action="ep-edit"]:active {
+  box-shadow: inset 0 1px 3px rgba(37, 99, 235, 0.30), 0 1px 2px rgba(37, 99, 235, 0.15);
+  color: #1d4ed8;
+}
+
+.sn-ep__actions {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  overflow: hidden;
+}
+
+/* Phase B: action grouping \u2014 each section gets a small uppercase header
+   and a subtle separator above (except the first one). Headers stay
+   muted so the buttons remain the visual focus. */
+.sn-ep__group {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0 4px;
+  border-top: 1px solid var(--ep-divider, rgba(15, 23, 42, 0.06));
+}
+
+.sn-ep__group:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.sn-ep__group-header {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--ep-muted, #64748b) 88%, var(--ep-ink));
+  padding: 4px 8px 5px;
+  text-transform: none;
+  user-select: none;
+}
+
+.sn-ep__group-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sn-ep__action-row {
+  display: grid;
+  grid-template-columns: 1fr 42px;
+  gap: 6px;
+  align-items: stretch;
+}
+
+/* Tighten the icon-only / collapsed mode: in tab/icons mode the section
+   labels would just push everything down for no value. Hide them when
+   the panel is in icons-only mode. */
+[data-ep-mode="icons"] .sn-ep__group-header,
+[data-ep-mode="tab"] .sn-ep__group-header {
+  display: none;
+}
+
+[data-ep-mode="icons"] .sn-ep__group,
+[data-ep-mode="tab"] .sn-ep__group {
+  padding: 2px 0;
+  border-top: 0;
+}
+
+.sn-ep__action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  transition:
+    background var(--ep-ease),
+    transform 100ms ease;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--ep-ink);
+}
+
+.sn-ep__action:hover {
+  background: color-mix(in srgb, var(--ep-ink) 4%, transparent);
+}
+
+.sn-ep__action:active {
+  transform: scale(0.99);
+}
+
+.sn-ep__action--mini-bolt {
+  min-width: 42px;
+  width: 42px;
+  padding: 0;
+  justify-content: center;
+}
+
+.sn-ep__action--mini-bolt .sn-ep__text {
+  display: none;
+}
+
+/* \u2500\u2500\u2500 Generate notes dropdown (Work Notes lightning menu) \u2500\u2500\u2500 */
+.sn-ep__generate-menu {
+  display: none;
+  flex-direction: column;
+  background: var(--ep-surface);
+  border: 1px solid var(--ep-border);
+  border-radius: var(--ep-icon-r);
+  overflow: hidden;
+  margin-bottom: 2px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.sn-ep__generate-menu.is-open {
+  display: flex;
+}
+
+.sn-ep__generate-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ep-ink);
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--ep-border);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  font-family: inherit;
+  transition: background var(--ep-ease);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sn-ep__generate-item:first-child {
+  border-top: none;
+}
+
+.sn-ep__generate-item:hover {
+  background: var(--ep-neutral-bg);
+}
+
+.sn-ep__generate-item .sn-ep__icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.7;
+}
+
+.sn-ep__generate-item .sn-ep__icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sn-ep__action:hover {
+  background: var(--ep-neutral-bg);
+}
+
+.sn-ep__generate-section-label {
+  padding: 4px 10px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ep-muted, #94a3b8);
+  background: transparent;
+  border-top: 1px solid var(--ep-border);
+}
+
+.sn-ep__generate-section-label:first-child {
+  border-top: none;
+}
+
+.sn-ep__generate-divider {
+  height: 0;
+  border-top: 1px solid var(--ep-border);
+  margin: 2px 0;
+}
+
+.sn-ep__generate-item--template {
+  font-size: 11.5px;
+  font-weight: 500;
+  max-width: 100%;
+}
+
+.sn-ep__generate-item--template span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sn-ep[style*="--btn-opacity"] .sn-ep__action--draft { background: rgba(37, 99, 235, calc(0.12 * var(--btn-opacity, 1))); }
+.sn-ep[style*="--btn-opacity"] .sn-ep__action--work-notes { background: rgba(13, 148, 136, calc(0.12 * var(--btn-opacity, 1))); }
+.sn-ep[style*="--btn-opacity"] .sn-ep__action--reminder { background: rgba(245, 158, 11, calc(0.144 * var(--btn-opacity, 1))); }
+.sn-ep[style*="--btn-opacity"] .sn-ep__action--agenda { background: rgba(59, 130, 246, calc(0.12 * var(--btn-opacity, 1))); }
+.sn-ep[style*="--btn-opacity"] .sn-ep__action--pdf { background: rgba(168, 85, 247, calc(0.12 * var(--btn-opacity, 1))); }
+.sn-ep[style*="--btn-opacity"] .sn-ep__action--links { background: rgba(20, 184, 166, calc(0.12 * var(--btn-opacity, 1))); }
+.sn-ep[style*="--btn-opacity"] .sn-ep__action--user-tickets { background: rgba(14, 165, 233, calc(0.12 * var(--btn-opacity, 1))); }
+.sn-ep[style*="--btn-opacity"] .sn-ep__action--find-ci { background: rgba(34, 197, 94, calc(0.12 * var(--btn-opacity, 1))); }
+.sn-ep[style*="--btn-opacity"] .sn-ep__action--settings { background: rgba(100, 116, 139, calc(0.144 * var(--btn-opacity, 1))); }
+.sn-ep[style*="--btn-opacity"] .sn-ep__action--danger { background: rgba(239, 68, 68, calc(0.144 * var(--btn-opacity, 1))); }
+
+.sn-ep__action--draft { background: rgba(37, 99, 235, 0.12); }
+.sn-ep__action--work-notes { background: rgba(13, 148, 136, 0.12); }
+.sn-ep__action--reminder { background: rgba(245, 158, 11, 0.144); }
+.sn-ep__action--agenda { background: rgba(59, 130, 246, 0.12); }
+.sn-ep__action--pdf { background: rgba(168, 85, 247, 0.12); }
+.sn-ep__action--links { background: rgba(20, 184, 166, 0.12); }
+.sn-ep__action--user-tickets { background: rgba(14, 165, 233, 0.12); }
+.sn-ep__action--find-ci { background: rgba(34, 197, 94, 0.12); }
+.sn-ep__action--settings { background: rgba(100, 116, 139, 0.144); }
+.sn-ep__action--danger { background: rgba(239, 68, 68, 0.144); }
+
+.sn-ep__action.is-dragging {
+  opacity: 0.50;
+  background: var(--ep-neutral-bg);
+}
+
+.sn-ep__hide-btn {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ep-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ep-muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+.sn-ep__hide-btn:hover {
+  color: var(--ep-red);
+  border-color: rgba(165, 40, 40, 0.35);
+  background: var(--ep-red-bg);
+}
+
+.sn-ep__icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ep-icon-r);
+  background: var(--ep-neutral-bg);
+  color: var(--ep-neutral);
+}
+
+/* Per-button custom color override \u2014 set via --btn-color inline style */
+.sn-ep__action[style*="--btn-color"] .sn-ep__icon {
+  background: color-mix(in srgb, var(--btn-color) 15%, transparent) !important;
+  color: var(--btn-color) !important;
+}
+.sn-ep__action[style*="--btn-color"]:hover {
+  background: color-mix(in srgb, var(--btn-color) 8%, transparent);
+}
+
+.sn-ep__action--active .sn-ep__icon {
+  background: var(--ep-green-bg);
+  color: var(--ep-green);
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--draft,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--draft {
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--draft .sn-ep__icon,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--draft .sn-ep__icon {
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--reminder,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--reminder {
+  background: rgba(245, 158, 11, 0.144);
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--reminder .sn-ep__icon,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--reminder .sn-ep__icon {
+  background: rgba(37, 99, 235, 0.10);
+  color: #3b82f6;
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--work-notes,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--work-notes {
+  background: rgba(13, 148, 136, 0.12);
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--work-notes .sn-ep__icon,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--work-notes .sn-ep__icon {
+  background: rgba(100, 116, 139, 0.12);
+  color: #64748b;
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--agenda,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--agenda {
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--agenda .sn-ep__icon,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--agenda .sn-ep__icon {
+  background: rgba(15, 23, 42, 0.06);
+  color: #334155;
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--pdf,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--pdf {
+  background: rgba(168, 85, 247, 0.12);
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--pdf .sn-ep__icon,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--pdf .sn-ep__icon {
+  background: rgba(220, 38, 38, 0.10);
+  color: #b91c1c;
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--settings,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--settings {
+  background: rgba(100, 116, 139, 0.144);
+}
+
+.sn-ep[data-button-theme="soft"] .sn-ep__action--settings .sn-ep__icon,
+.sn-ep[data-button-theme="subtle"] .sn-ep__action--settings .sn-ep__icon {
+  background: rgba(100, 116, 139, 0.08);
+  color: #64748b;
+}
+
+.sn-ep[data-button-theme="classic"] .sn-ep__action--draft .sn-ep__icon,
+.sn-ep[data-button-theme="classic"] .sn-ep__action--reminder .sn-ep__icon,
+.sn-ep[data-button-theme="classic"] .sn-ep__action--agenda .sn-ep__icon,
+.sn-ep[data-button-theme="classic"] .sn-ep__action--work-notes .sn-ep__icon,
+.sn-ep[data-button-theme="classic"] .sn-ep__action--pdf .sn-ep__icon,
+.sn-ep[data-button-theme="classic"] .sn-ep__action--settings .sn-ep__icon {
+  background: var(--ep-neutral-bg);
+  color: var(--ep-neutral);
+}
+
+/* \u2500\u2500 Launcher button style: Cards (data-button-theme="soft") \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+   White cards with a border and a soft shadow. The per-category icon
+   tint is kept so each card still reads at a glance. */
+.sn-ep[data-button-theme="soft"] .sn-ep__action {
+  background: var(--ep-surface, #ffffff) !important;
+  border: 1px solid var(--ep-border) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+}
+.sn-ep[data-button-theme="soft"] .sn-ep__action:hover {
+  border-color: var(--ep-neutral) !important;
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.13) !important;
+}
+
+/* \u2500\u2500 Launcher button style: Flat (data-button-theme="classic") \u2500\u2500\u2500\u2500\u2500
+   Minimal \u2014 transparent buttons and neutral monochrome icons; colour
+   appears only on hover. */
+.sn-ep[data-button-theme="classic"] .sn-ep__action {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.sn-ep[data-button-theme="classic"] .sn-ep__action:hover {
+  background: var(--ep-neutral-bg) !important;
+}
+.sn-ep[data-button-theme="classic"] .sn-ep__icon {
+  background: var(--ep-neutral-bg) !important;
+  color: var(--ep-neutral) !important;
+}
+
+.sn-ep__action--danger .sn-ep__icon {
+  background: var(--ep-red-bg);
+  color: var(--ep-red);
+}
+
+.sn-ep__action--dim {
+  opacity: 0.40;
+}
+
+.sn-ep__text {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.sn-ep__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ep-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sn-ep__badge {
+  flex-shrink: 0;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--ep-green);
+  background: var(--ep-green-bg);
+  border: 1px solid var(--ep-green-border);
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.05em;
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__text,
+.sn-ep[data-ep-mode="icons"] .sn-ep__badge {
+  display: none;
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__actions {
+  padding: 4px;
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__action {
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__footer {
+  display: flex;
+  justify-content: center;
+  padding: 5px 4px;
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__version,
+.sn-ep[data-ep-mode="icons"] .sn-ep__icon-btn[data-action="open-settings"],
+.sn-ep[data-ep-mode="icons"] .sn-ep__icon-btn[data-action="ep-pin"],
+.sn-ep[data-ep-mode="icons"] .sn-ep__icon-btn[data-action="ep-edit"] {
+  display: none;
+}
+
+.sn-ep[data-ep-mode="icons"] .sn-ep__footer-actions {
+  padding: 0;
+}
+
+.sn-ep__divider {
+  height: 0.5px;
+  background: var(--ep-border);
+  margin: 2px 6px;
+  flex-shrink: 0;
+}
+
+.sn-ep__resize {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border: none;
+  border-top: 0.5px solid var(--ep-border);
+  background: transparent;
+  cursor: pointer;
+  color: var(--ep-muted);
+  width: 100%;
+  font-family: inherit;
+  transition: background var(--ep-ease), color var(--ep-ease);
+}
+
+.sn-ep__resize:hover {
+  background: var(--ep-neutral-bg);
+  color: var(--ep-ink);
+}
+
+.sn-ep__resize-icon {
+  display: block;
+  transition: transform var(--ep-ease);
+  transform: rotate(-90deg);
+}
+
+.sn-ep[data-ep-mode="expanded"] .sn-ep__resize-icon {
+  transform: rotate(90deg);
+}
+
+/* \u2500\u2500 Left-edge variant \u2500\u2500 */
+.sn-ep--left {
+  right: auto;
+  left: 0;
+  flex-direction: row-reverse;
+  border-radius: 0 var(--ep-panel-r) var(--ep-panel-r) 0;
+  border-left: none;
+  border-right: 0.5px solid var(--ep-border);
+  box-shadow: 10px 0 30px rgba(15, 23, 42, 0.10), 1px 0 4px rgba(15, 23, 42, 0.08);
+}
+
+.sn-ep--left::after {
+  border-radius: 0 calc(var(--ep-panel-r) - 1px) calc(var(--ep-panel-r) - 1px) 0;
+}
+
+.sn-ep--left .sn-ep__tab {
+  border-radius: 0 var(--ep-panel-r) var(--ep-panel-r) 0;
+  box-shadow: inset 1px 0 0 rgba(14, 165, 233, 0.12);
+}
+
+.sn-ep--left .sn-ep__tab:hover {
+  box-shadow: inset 1px 0 0 rgba(14, 165, 233, 0.24), 0 0 18px rgba(14, 165, 233, 0.16);
+}
+
+.sn-ep--left[data-ep-mode="icons"] .sn-ep__tab,
+.sn-ep--left[data-ep-mode="expanded"] .sn-ep__tab {
+  border-radius: 0;
+}
+
+.sn-ep--left[data-ep-mode="icons"] .sn-ep__panel,
+.sn-ep--left[data-ep-mode="expanded"] .sn-ep__panel {
+  border-right: none;
+  border-left: 0.5px solid var(--ep-border);
+}
+
+.sn-ep--left .sn-ep__chevron {
+  transform: rotate(180deg);
+}
+
+.sn-ep--left[data-ep-mode="icons"] .sn-ep__chevron,
+.sn-ep--left[data-ep-mode="expanded"] .sn-ep__chevron {
+  transform: rotate(0deg);
+}
+
+.sn-ep--left .sn-ep__resize-icon {
+  transform: rotate(90deg);
+}
+
+.sn-ep--left[data-ep-mode="expanded"] .sn-ep__resize-icon {
+  transform: rotate(-90deg);
+}
+`;
 
   // Assistant/ui/styles/iconography.css
   var iconography_default = `/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
@@ -19861,7 +21076,7 @@ ${cleanText(renderedTemplate.body)}` : renderedTemplate.clipboardText;
   var responsive_default = "/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   RESPONSIVE\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n@media (max-width: 768px) {\n  .sn-assistant-panel {\n    width: min(92vw, 280px);\n  }\n\n  .sn-assistant-chip-row,\n  .sn-assistant-settings-grid,\n  .sn-assistant-preview__meta {\n    grid-template-columns: 1fr;\n  }\n\n  .sn-assistant-modal {\n    padding: 8px;\n    align-items: stretch;\n  }\n\n  .sn-assistant-modal__dialog {\n    width: calc(100vw - 8px);\n    height: calc(100dvh - 8px);\n    max-height: calc(100dvh - 8px);\n    min-height: 0;\n    border-radius: 15px;\n  }\n\n  .sn-assistant-modal__body {\n    min-height: 0;\n  }\n\n  .sn-assistant-template-list {\n    max-height: min(46vh, 420px);\n    min-height: 220px;\n  }\n\n  .sn-assistant-template-workbench {\n    grid-template-columns: 1fr;\n  }\n\n  .sn-assistant-template-editor-shell {\n    max-height: none;\n    min-height: 320px;\n  }\n\n  .sn-assistant-template-help__grid {\n    grid-template-columns: 1fr;\n  }\n}\n";
 
   // Assistant/ui/styles/epLinks.css
-  var epLinks_default = "/* \u2500\u2500\u2500 EP Links floating panel \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-ep-links-root {\n  position: fixed;\n  right: 72px;\n  top: 50%;\n  transform: translateY(-50%);\n  z-index: 2147483640;\n  font-family: var(--sn-assistant-font);\n}\n\n.sn-ep-links__panel {\n  background: var(--sn-assistant-panel);\n  border: 1px solid var(--sn-assistant-border);\n  border-radius: var(--sn-assistant-radius);\n  box-shadow: var(--sn-assistant-shadow);\n  min-width: 260px;\n  max-width: 340px;\n  overflow: hidden;\n}\n\n.sn-ep-links__header {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 10px 12px 8px;\n  border-bottom: 1px solid var(--sn-assistant-border);\n}\n\n.sn-ep-links__title {\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--sn-assistant-ink);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.sn-ep-links__body {\n  padding: 8px 0 4px;\n  max-height: min(60vh, 420px);\n  overflow-y: auto;\n}\n\n.sn-ep-links__section {\n  padding: 4px 0 8px;\n}\n\n.sn-ep-links__section + .sn-ep-links__section {\n  border-top: 1px solid var(--sn-assistant-border);\n  margin-top: 4px;\n}\n\n.sn-ep-links__section-label {\n  font-size: 10px;\n  font-weight: 700;\n  text-transform: uppercase;\n  letter-spacing: 0.06em;\n  color: var(--sn-assistant-muted);\n  padding: 0 12px 4px;\n}\n\n.sn-ep-links__item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 7px 12px;\n  color: var(--sn-assistant-ink);\n  text-decoration: none;\n  font-size: 13px;\n  transition: background 120ms;\n  cursor: pointer;\n}\n\n.sn-ep-links__item:hover {\n  background: var(--sn-assistant-surface);\n  color: var(--sn-assistant-accent);\n}\n\n.sn-ep-links__icon {\n  font-size: 12px;\n  opacity: 0.5;\n  flex-shrink: 0;\n}\n\n.sn-ep-links__label {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.sn-ep-links__footer-hint {\n  font-size: 10px;\n  color: var(--sn-assistant-muted);\n  padding: 6px 12px 8px;\n  border-top: 1px solid var(--sn-assistant-border);\n  margin-top: 4px;\n}\n\n/* \u2500\u2500\u2500 Custom links row in Launcher settings section \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-custom-link-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.sn-assistant-custom-link-row .sn-assistant-input {\n  padding: 5px 8px;\n  font-size: 12px;\n}\n\n/* \u2500\u2500\u2500 Launcher footer + copy summary button \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-ep__footer {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 6px 8px;\n  border-top: 1px solid var(--ep-border, var(--sn-assistant-border));\n  flex-shrink: 0;\n}\n\n.sn-ep__copy-summary-btn {\n  flex-shrink: 0;\n  font-size: 9px;\n  font-weight: 600;\n  letter-spacing: 0.02em;\n  background: var(--sn-assistant-accent-soft);\n  color: var(--sn-assistant-accent);\n  border: 1px solid transparent;\n  border-radius: 6px;\n  padding: 3px 7px;\n  cursor: pointer;\n  font-family: inherit;\n  transition: background 0.15s, border-color 0.15s;\n  white-space: nowrap;\n}\n\n.sn-ep__copy-summary-btn:hover {\n  background: var(--sn-assistant-accent);\n  color: #fff;\n}\n\n/* \u2500\u2500\u2500 SLA warning indicator \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-ep__sla-dot {\n  position: absolute;\n  top: 5px;\n  right: 5px;\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: #e53e3e;\n  box-shadow: 0 0 0 2px var(--sn-assistant-panel, #fff);\n  animation: sla-pulse 1.8s infinite;\n  pointer-events: none;\n}\n\n@keyframes sla-pulse {\n  0%, 100% { opacity: 1; transform: scale(1); }\n  50% { opacity: 0.6; transform: scale(1.3); }\n}\n\n@keyframes shake {\n  0%, 100% { transform: translateX(0); }\n  20% { transform: translateX(-1.8px); }\n  40% { transform: translateX(1.8px); }\n  60% { transform: translateX(-1.2px); }\n  80% { transform: translateX(1.2px); }\n}\n\n.sn-ep--edit-mode .sn-ep__action {\n  animation: shake 0.3s ease-in-out infinite;\n}\n\n.sn-ep__tab {\n  position: relative; /* needed for .sn-ep__sla-dot absolute positioning */\n}\n\n.sn-ep__sla-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 5px;\n  border-radius: 4px;\n  background: #e53e3e;\n  color: #fff;\n  font-size: 9px;\n  font-weight: 700;\n  letter-spacing: 0.06em;\n  margin-left: 5px;\n  vertical-align: middle;\n}\n";
+  var epLinks_default = "/* \u2500\u2500\u2500 EP Links floating panel \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-ep-links-root {\n  position: fixed;\n  right: calc(72px + var(--ep-scrollbar-w, 0px));\n  top: 50%;\n  transform: translateY(-50%);\n  z-index: 2147483640;\n  font-family: var(--sn-assistant-font);\n}\n\n.sn-ep-links__panel {\n  background: var(--sn-assistant-panel);\n  border: 1px solid var(--sn-assistant-border);\n  border-radius: var(--sn-assistant-radius);\n  box-shadow: var(--sn-assistant-shadow);\n  min-width: 260px;\n  max-width: 340px;\n  overflow: hidden;\n}\n\n.sn-ep-links__header {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 10px 12px 8px;\n  border-bottom: 1px solid var(--sn-assistant-border);\n}\n\n.sn-ep-links__title {\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--sn-assistant-ink);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.sn-ep-links__body {\n  padding: 8px 0 4px;\n  max-height: min(60vh, 420px);\n  overflow-y: auto;\n}\n\n.sn-ep-links__section {\n  padding: 4px 0 8px;\n}\n\n.sn-ep-links__section + .sn-ep-links__section {\n  border-top: 1px solid var(--sn-assistant-border);\n  margin-top: 4px;\n}\n\n.sn-ep-links__section-label {\n  font-size: 10px;\n  font-weight: 700;\n  text-transform: uppercase;\n  letter-spacing: 0.06em;\n  color: var(--sn-assistant-muted);\n  padding: 0 12px 4px;\n}\n\n.sn-ep-links__item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 7px 12px;\n  color: var(--sn-assistant-ink);\n  text-decoration: none;\n  font-size: 13px;\n  transition: background 120ms;\n  cursor: pointer;\n}\n\n.sn-ep-links__item:hover {\n  background: var(--sn-assistant-surface);\n  color: var(--sn-assistant-accent);\n}\n\n.sn-ep-links__icon {\n  font-size: 12px;\n  opacity: 0.5;\n  flex-shrink: 0;\n}\n\n.sn-ep-links__label {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.sn-ep-links__footer-hint {\n  font-size: 10px;\n  color: var(--sn-assistant-muted);\n  padding: 6px 12px 8px;\n  border-top: 1px solid var(--sn-assistant-border);\n  margin-top: 4px;\n}\n\n/* \u2500\u2500\u2500 Custom links row in Launcher settings section \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-custom-link-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.sn-assistant-custom-link-row .sn-assistant-input {\n  padding: 5px 8px;\n  font-size: 12px;\n}\n\n/* \u2500\u2500\u2500 Launcher footer + copy summary button \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-ep__footer {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 6px 8px;\n  border-top: 1px solid var(--ep-border, var(--sn-assistant-border));\n  flex-shrink: 0;\n}\n\n.sn-ep__copy-summary-btn {\n  flex-shrink: 0;\n  font-size: 9px;\n  font-weight: 600;\n  letter-spacing: 0.02em;\n  background: var(--sn-assistant-accent-soft);\n  color: var(--sn-assistant-accent);\n  border: 1px solid transparent;\n  border-radius: 6px;\n  padding: 3px 7px;\n  cursor: pointer;\n  font-family: inherit;\n  transition: background 0.15s, border-color 0.15s;\n  white-space: nowrap;\n}\n\n.sn-ep__copy-summary-btn:hover {\n  background: var(--sn-assistant-accent);\n  color: #fff;\n}\n\n/* \u2500\u2500\u2500 SLA warning indicator \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-ep__sla-dot {\n  position: absolute;\n  top: 5px;\n  right: 5px;\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: #e53e3e;\n  box-shadow: 0 0 0 2px var(--sn-assistant-panel, #fff);\n  animation: sla-pulse 1.8s infinite;\n  pointer-events: none;\n}\n\n@keyframes sla-pulse {\n  0%, 100% { opacity: 1; transform: scale(1); }\n  50% { opacity: 0.6; transform: scale(1.3); }\n}\n\n@keyframes shake {\n  0%, 100% { transform: translateX(0); }\n  20% { transform: translateX(-1.8px); }\n  40% { transform: translateX(1.8px); }\n  60% { transform: translateX(-1.2px); }\n  80% { transform: translateX(1.2px); }\n}\n\n.sn-ep--edit-mode .sn-ep__action {\n  animation: shake 0.3s ease-in-out infinite;\n}\n\n.sn-ep__tab {\n  position: relative; /* needed for .sn-ep__sla-dot absolute positioning */\n}\n\n.sn-ep__sla-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 5px;\n  border-radius: 4px;\n  background: #e53e3e;\n  color: #fff;\n  font-size: 9px;\n  font-weight: 700;\n  letter-spacing: 0.06em;\n  margin-left: 5px;\n  vertical-align: middle;\n}\n";
 
   // Assistant/ui/styles/workNotes-enhanced.css
   var workNotes_enhanced_default = '/* \u2500\u2500\u2500 Work Notes canned phrase chips \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-worknotes__canned {\n  margin-bottom: 2px;\n}\n\n.sn-assistant-worknotes__canned-chips {\n  flex-wrap: wrap;\n  gap: 4px;\n  max-height: 64px;\n  padding: 6px 0 0;\n}\n\n.sn-assistant-worknotes__canned-chip {\n  font-size: 10px;\n  padding: 4px 8px;\n  border-radius: 7px;\n  background: color-mix(in srgb, var(--sn-assistant-accent-soft) 75%, var(--sn-assistant-panel));\n  color: color-mix(in srgb, var(--sn-assistant-accent-strong) 85%, var(--sn-assistant-ink));\n  border-color: color-mix(in srgb, var(--sn-assistant-accent) 12%, transparent);\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.sn-assistant-worknotes__canned-chip:hover {\n  background: var(--sn-assistant-accent);\n  color: #fff;\n}\n\n.sn-assistant-worknotes__canned-label {\n  max-width: 170px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.sn-assistant-worknotes__canned-remove {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 14px;\n  height: 14px;\n  border-radius: 999px;\n  font-size: 11px;\n  line-height: 1;\n  font-weight: 700;\n  background: rgba(0, 0, 0, 0.12);\n}\n\n/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   WORK NOTES \u2014 COMPACT / FOCUSED LAYOUT\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-worknotes__editor-header {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  margin-bottom: 3px;\n}\n\n.sn-assistant-worknotes__char-count {\n  font-size: 10px;\n  color: var(--sn-assistant-muted);\n  font-weight: 500;\n  flex-shrink: 0;\n  font-variant-numeric: tabular-nums;\n}\n\n.sn-assistant-worknotes__textarea {\n  min-height: 112px;\n  resize: vertical;\n  line-height: 1.45;\n  padding: 9px 10px;\n}\n\n.sn-assistant-worknotes__editor--primary {\n  order: -1;\n}\n\n.sn-assistant-worknotes__editor--primary .sn-assistant-worknotes__textarea {\n  min-height: 124px;\n}\n\n/* Keep the picker visually quiet: editor first, search second, templates on demand. */\n.sn-assistant-worknotes__picker {\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n}\n\n.sn-assistant-worknotes__picker .sn-assistant-searchbar {\n  min-height: 32px;\n  border-radius: 8px;\n  background: color-mix(in srgb, var(--sn-assistant-surface) 42%, var(--sn-assistant-panel));\n}\n\n.sn-assistant-worknotes__picker .sn-assistant-searchbar:focus-within {\n  background: var(--sn-assistant-panel);\n}\n\n.sn-assistant-worknotes__templates {\n  gap: 4px;\n}\n\n.sn-assistant-worknotes__templates-header {\n  min-height: 18px;\n}\n\n.sn-assistant-worknotes__section-hint {\n  font-size: 9px;\n  font-weight: 500;\n  color: var(--sn-assistant-muted);\n  opacity: 0.72;\n}\n\n.sn-assistant-worknotes__chips--suggested {\n  max-height: none;\n  overflow: visible;\n  gap: 4px;\n}\n\n.sn-assistant-worknotes__chip {\n  font-size: 10.5px;\n  line-height: 1.2;\n  padding: 4px 8px;\n  border-radius: 7px;\n  gap: 4px;\n}\n\n.sn-assistant-worknotes__chip-badge {\n  min-width: 16px;\n  height: 13px;\n  padding: 0 3px;\n  font-size: 8px;\n}\n\n/* Native details keep the complete catalog available without flooding the panel. */\n.sn-assistant-worknotes__browse,\n.sn-assistant-worknotes__quick {\n  margin: 0;\n  padding: 0;\n  border: 1px solid color-mix(in srgb, var(--sn-assistant-border) 72%, transparent);\n  border-radius: 8px;\n  background: color-mix(in srgb, var(--sn-assistant-surface) 30%, transparent);\n  overflow: hidden;\n}\n\n.sn-assistant-worknotes__browse-summary {\n  min-height: 30px;\n  padding: 0 9px;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  cursor: pointer;\n  list-style: none;\n  user-select: none;\n  font-size: 10.5px;\n  font-weight: 600;\n  color: color-mix(in srgb, var(--sn-assistant-ink) 82%, var(--sn-assistant-muted));\n}\n\n.sn-assistant-worknotes__browse-summary::-webkit-details-marker {\n  display: none;\n}\n\n.sn-assistant-worknotes__browse-summary::after {\n  content: "\u203A";\n  margin-left: 2px;\n  color: var(--sn-assistant-muted);\n  font-size: 14px;\n  line-height: 1;\n  transform: rotate(90deg);\n  transition: transform 120ms ease;\n}\n\n.sn-assistant-worknotes__browse[open] > .sn-assistant-worknotes__browse-summary::after,\n.sn-assistant-worknotes__quick[open] > .sn-assistant-worknotes__browse-summary::after {\n  transform: rotate(-90deg);\n}\n\n.sn-assistant-worknotes__browse-summary:hover {\n  background: color-mix(in srgb, var(--sn-assistant-ink) 3%, transparent);\n}\n\n.sn-assistant-worknotes__browse-count {\n  margin-left: auto;\n  min-width: 20px;\n  height: 18px;\n  padding: 0 6px;\n  border-radius: 999px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  background: color-mix(in srgb, var(--sn-assistant-surface) 78%, transparent);\n  color: var(--sn-assistant-muted);\n  font-size: 9px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.sn-assistant-worknotes__chips--browse {\n  max-height: min(22vh, 150px);\n  overflow-y: auto;\n  padding: 6px 8px 8px;\n  border-top: 1px solid color-mix(in srgb, var(--sn-assistant-border) 60%, transparent);\n  gap: 4px;\n}\n\n.sn-assistant-worknotes__browse:not([open]) .sn-assistant-worknotes__chips--browse,\n.sn-assistant-worknotes__quick:not([open]) .sn-assistant-worknotes__canned-chips {\n  display: none;\n}\n\n.sn-assistant-worknotes__quick .sn-assistant-worknotes__canned-chips {\n  max-height: 76px;\n  overflow-y: auto;\n  padding: 6px 8px 8px;\n  border-top: 1px solid color-mix(in srgb, var(--sn-assistant-border) 60%, transparent);\n}\n\n.sn-assistant-worknotes__footer {\n  flex-direction: row;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.sn-assistant-worknotes__footer-actions {\n  display: flex;\n  flex: 1;\n  gap: 6px;\n}\n\n.sn-assistant-worknotes__footer-actions .sn-assistant-button {\n  flex: 1;\n  min-width: 0;\n  height: 32px;\n  padding-inline: 10px;\n}\n\n.sn-assistant-worknotes__footer-tools {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  flex-shrink: 0;\n}\n\n.sn-assistant-worknotes__footer-tools .sn-assistant-mini-button {\n  width: 30px;\n  height: 30px;\n  border-radius: 7px;\n}\n\n.sn-assistant-worknotes__footer-primary,\n.sn-assistant-worknotes__footer-secondary {\n  display: flex;\n  gap: 8px;\n  flex: 1;\n}\n\n/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   OPTION 2 \u2014 TEMPLATE-FIRST WORK NOTES\n   The DOM stays backward compatible; visual order now follows:\n   choose template -> preview/edit -> apply.\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-worknotes-panel .sn-assistant-panel__body {\n  display: flex;\n  flex-direction: column;\n  gap: 9px;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__picker {\n  order: -20;\n  gap: 8px;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__editor--primary {\n  order: -10;\n  margin-top: 2px;\n  padding: 9px;\n  border: 1px solid color-mix(in srgb, var(--sn-assistant-border) 78%, transparent);\n  border-radius: 10px;\n  background: color-mix(in srgb, var(--sn-assistant-surface) 34%, var(--sn-assistant-panel));\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__editor-header .sn-assistant-field__label {\n  font-size: 0;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__editor-header .sn-assistant-field__label::after {\n  content: "Preview";\n  font-size: 10.5px;\n  font-weight: 700;\n  letter-spacing: .02em;\n  color: var(--sn-assistant-ink);\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__editor--primary .sn-assistant-worknotes__textarea {\n  min-height: 104px;\n  max-height: 190px;\n  border: 0;\n  border-radius: 8px;\n  background: var(--sn-assistant-panel);\n  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sn-assistant-border) 62%, transparent);\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__templates-header > span:first-child {\n  font-size: 0;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__templates-header > span:first-child::after {\n  content: "Common templates";\n  font-size: 10px;\n  font-weight: 800;\n  letter-spacing: .04em;\n  text-transform: uppercase;\n  color: var(--sn-assistant-accent-strong);\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__section-hint {\n  font-size: 0;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__section-hint::after {\n  content: "Short description match + recent";\n  font-size: 9px;\n  font-weight: 600;\n  color: var(--sn-assistant-muted);\n  opacity: .8;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__chips--suggested {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__chips--suggested .sn-assistant-worknotes__chip {\n  min-height: 44px;\n  width: 100%;\n  justify-content: flex-start;\n  text-align: left;\n  padding: 8px 9px;\n  border-radius: 9px;\n  border: 1px solid color-mix(in srgb, var(--sn-assistant-border) 78%, transparent);\n  background: color-mix(in srgb, var(--sn-assistant-surface) 36%, var(--sn-assistant-panel));\n  white-space: normal;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__chips--suggested .sn-assistant-worknotes__chip:hover {\n  border-color: color-mix(in srgb, var(--sn-assistant-accent) 42%, var(--sn-assistant-border));\n  background: color-mix(in srgb, var(--sn-assistant-accent-soft) 54%, var(--sn-assistant-panel));\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__chips--suggested .sn-assistant-worknotes__chip.is-active,\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__chips--suggested .sn-assistant-worknotes__chip.is-recommended {\n  border-color: color-mix(in srgb, var(--sn-assistant-accent) 58%, var(--sn-assistant-border));\n  background: color-mix(in srgb, var(--sn-assistant-accent-soft) 72%, var(--sn-assistant-panel));\n  color: var(--sn-assistant-ink);\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__chip-badge {\n  margin-left: auto;\n  min-width: 22px;\n  height: 16px;\n  border-radius: 999px;\n  background: var(--sn-assistant-accent);\n  color: #fff;\n  font-size: 8px;\n  font-weight: 800;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-searchbar {\n  order: -2;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__templates {\n  order: -1;\n  padding: 2px 0;\n}\n\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__browse,\n.sn-assistant-worknotes-panel .sn-assistant-worknotes__quick {\n  background: color-mix(in srgb, var(--sn-assistant-surface) 34%, var(--sn-assistant-panel));\n}\n\n/* Template clicks auto-apply. Keep one explicit action only for technicians who\n   manually edit the preview after selecting a template. */\n.sn-assistant-worknotes-panel [data-action="work-notes-append"] {\n  display: none;\n}\n\n.sn-assistant-worknotes-panel [data-action="work-notes-write"] {\n  font-size: 0;\n}\n\n.sn-assistant-worknotes-panel [data-action="work-notes-write"]::after {\n  content: "Apply edited note";\n  font-size: 11px;\n  font-weight: 700;\n}\n\n@media (max-width: 520px) {\n  .sn-assistant-worknotes-panel .sn-assistant-worknotes__chips--suggested {\n    grid-template-columns: 1fr;\n  }\n}\n';
@@ -19873,7 +21088,7 @@ ${cleanText(renderedTemplate.body)}` : renderedTemplate.clipboardText;
   var userTickets_default = '/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   PANEL BODY \u2014 FLUSH (no padding, used for tables / lists)\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-panel__body--flush {\n  padding: 0;\n  gap: 0;\n}\n\n/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   USER OPEN TICKETS PANEL\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-panel--user-tickets {\n  width: 520px;\n  max-width: calc(100vw - 24px);\n}\n\n.sn-assistant-tickets-table-wrapper {\n  overflow-x: auto;\n  overflow-y: auto;\n  max-height: min(55vh, 440px);\n}\n\n.sn-assistant-tickets-table {\n  width: 100%;\n  border-collapse: collapse;\n  font-size: 11.5px;\n  font-family: inherit;\n}\n\n.sn-assistant-tickets-table thead tr {\n  background: var(--sn-assistant-surface);\n  position: sticky;\n  top: 0;\n  z-index: 1;\n}\n\n.sn-assistant-tickets-table th {\n  padding: 7px 10px;\n  text-align: left;\n  font-size: 10px;\n  font-weight: 700;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  color: var(--sn-assistant-muted);\n  border-bottom: 1px solid var(--sn-assistant-border);\n  white-space: nowrap;\n}\n\n.sn-assistant-tickets-table td {\n  padding: 8px 10px;\n  border-bottom: 1px solid var(--sn-assistant-border);\n  vertical-align: middle;\n  color: var(--sn-assistant-ink);\n}\n\n.sn-assistant-tickets-table__row {\n  cursor: pointer;\n  transition: background 120ms ease;\n}\n\n.sn-assistant-tickets-table__row:hover td,\n.sn-assistant-tickets-table__row:focus td {\n  background: var(--sn-assistant-accent-soft);\n}\n\n.sn-assistant-tickets-table__row:last-child td {\n  border-bottom: none;\n}\n\n.sn-assistant-tickets-table__number {\n  white-space: nowrap;\n  display: flex;\n  align-items: center;\n  gap: 5px;\n}\n\n.sn-assistant-tickets-table__badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 5px;\n  border-radius: 4px;\n  font-size: 9px;\n  font-weight: 800;\n  letter-spacing: 0.04em;\n  background: var(--sn-assistant-accent-soft);\n  color: var(--sn-assistant-accent);\n  flex-shrink: 0;\n}\n\n.sn-assistant-tickets-table__badge--incident {\n  background: rgba(220, 38, 38, 0.08);\n  color: #dc2626;\n}\n\n.sn-assistant-tickets-table__badge--sc_req_item {\n  background: rgba(5, 150, 105, 0.08);\n  color: #059669;\n}\n\n.sn-assistant-tickets-table__badge--sc_request {\n  background: rgba(217, 119, 6, 0.08);\n  color: #d97706;\n}\n\n.sn-assistant-tickets-table__badge--sc_task {\n  background: rgba(37, 99, 235, 0.08);\n  color: #2563eb;\n}\n\n.sn-assistant-tickets-table__num-val {\n  font-weight: 700;\n  color: var(--sn-assistant-accent);\n  font-size: 11px;\n}\n\n.sn-assistant-tickets-table__desc {\n  max-width: 220px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  color: var(--sn-assistant-ink);\n}\n\n.sn-assistant-tickets-table__state {\n  white-space: nowrap;\n}\n\n.sn-assistant-tickets-table__state-pill {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 7px;\n  border-radius: 999px;\n  font-size: 10px;\n  font-weight: 600;\n  white-space: nowrap;\n  line-height: 1.5;\n}\n\n.sn-assistant-tickets-table__state-pill--new {\n  background: rgba(37, 99, 235, 0.1);\n  color: #2563eb;\n}\n\n.sn-assistant-tickets-table__state-pill--inprogress {\n  background: rgba(5, 150, 105, 0.1);\n  color: #059669;\n}\n\n.sn-assistant-tickets-table__state-pill--pending {\n  background: rgba(217, 119, 6, 0.1);\n  color: #d97706;\n}\n\n.sn-assistant-tickets-table__state-pill--resolved {\n  background: rgba(107, 114, 128, 0.1);\n  color: #6b7280;\n}\n\n.sn-assistant-tickets-table__state-pill--closed {\n  background: rgba(107, 114, 128, 0.06);\n  color: #9ca3af;\n}\n\n.sn-assistant-tickets-table__state-pill--default {\n  color: var(--sn-assistant-muted);\n}\n\n.sn-assistant-tickets-table__date {\n  white-space: nowrap;\n  font-size: 11px;\n  color: var(--sn-assistant-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.sn-assistant-tickets-loading,\n.sn-assistant-ci-loading {\n  padding: 20px 16px;\n  text-align: center;\n  font-size: 12px;\n  color: var(--sn-assistant-muted);\n  font-style: italic;\n}\n\n/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   SCTASK GROUPED BY PARENT RITM\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-sctask-view {\n  border-top: 1px solid var(--sn-assistant-border);\n}\n\n.sn-assistant-sctask-view__toolbar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 8px 10px;\n  background: var(--sn-assistant-surface);\n  border-bottom: 1px solid var(--sn-assistant-border);\n}\n\n.sn-assistant-sctask-view__label {\n  margin-right: 2px;\n  font-size: 10px;\n  font-weight: 700;\n  letter-spacing: 0.05em;\n  text-transform: uppercase;\n  color: var(--sn-assistant-muted);\n}\n\n.sn-assistant-sctask-view__toggle {\n  border: 1px solid var(--sn-assistant-border);\n  border-radius: 999px;\n  background: var(--sn-assistant-panel);\n  color: var(--sn-assistant-muted);\n  padding: 4px 9px;\n  font: inherit;\n  font-size: 10.5px;\n  font-weight: 650;\n  cursor: pointer;\n}\n\n.sn-assistant-sctask-view__toggle:hover,\n.sn-assistant-sctask-view__toggle.is-active {\n  border-color: var(--sn-assistant-accent);\n  color: var(--sn-assistant-accent);\n  background: var(--sn-assistant-accent-soft);\n}\n\n.sn-assistant-sctask-view__flat {\n  display: none;\n}\n\n.sn-assistant-sctask-view.is-flat .sn-assistant-sctask-view__grouped {\n  display: none;\n}\n\n.sn-assistant-sctask-view.is-flat .sn-assistant-sctask-view__flat {\n  display: block;\n}\n\n.sn-assistant-sctask-view__grouped {\n  max-height: min(58vh, 470px);\n  overflow: auto;\n  padding: 8px;\n  background: var(--sn-assistant-surface);\n}\n\n.sn-assistant-ritm-group {\n  overflow: hidden;\n  margin-bottom: 8px;\n  border: 1px solid var(--sn-assistant-border);\n  border-radius: 9px;\n  background: var(--sn-assistant-panel);\n}\n\n.sn-assistant-ritm-group:last-child {\n  margin-bottom: 0;\n}\n\n.sn-assistant-ritm-group__header {\n  padding: 9px 10px;\n  border-bottom: 1px solid var(--sn-assistant-border);\n  background: linear-gradient(180deg, var(--sn-assistant-panel), var(--sn-assistant-surface));\n}\n\n.sn-assistant-ritm-group__header[role="button"] {\n  cursor: pointer;\n}\n\n.sn-assistant-ritm-group__header[role="button"]:hover,\n.sn-assistant-ritm-group__header[role="button"]:focus {\n  background: var(--sn-assistant-accent-soft);\n  outline: none;\n}\n\n.sn-assistant-ritm-group__title-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.sn-assistant-ritm-group__number {\n  color: var(--sn-assistant-accent);\n  font-size: 11.5px;\n}\n\n.sn-assistant-ritm-group__summary {\n  margin-left: auto;\n  color: var(--sn-assistant-muted);\n  font-size: 9.5px;\n  white-space: nowrap;\n}\n\n.sn-assistant-ritm-group__description {\n  margin-top: 4px;\n  overflow: hidden;\n  color: var(--sn-assistant-muted);\n  font-size: 10.5px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.sn-assistant-ritm-group__tasks {\n  display: flex;\n  flex-direction: column;\n}\n\n.sn-assistant-sctask-card {\n  width: 100%;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  gap: 10px;\n  align-items: center;\n  padding: 8px 10px;\n  border: 0;\n  border-bottom: 1px solid var(--sn-assistant-border);\n  background: var(--sn-assistant-panel);\n  color: var(--sn-assistant-ink);\n  text-align: left;\n  font: inherit;\n  cursor: pointer;\n}\n\n.sn-assistant-sctask-card:last-child {\n  border-bottom: 0;\n}\n\n.sn-assistant-sctask-card:hover,\n.sn-assistant-sctask-card:focus {\n  background: var(--sn-assistant-accent-soft);\n  outline: none;\n}\n\n.sn-assistant-sctask-card__main,\n.sn-assistant-sctask-card__meta {\n  min-width: 0;\n}\n\n.sn-assistant-sctask-card__main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.sn-assistant-sctask-card__number {\n  color: var(--sn-assistant-accent);\n  font-size: 10.5px;\n  font-weight: 750;\n}\n\n.sn-assistant-sctask-card__description {\n  overflow: hidden;\n  max-width: 255px;\n  color: var(--sn-assistant-ink);\n  font-size: 10px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.sn-assistant-sctask-card__meta {\n  display: grid;\n  grid-template-columns: auto minmax(70px, 110px);\n  gap: 3px 7px;\n  align-items: center;\n  justify-items: end;\n}\n\n.sn-assistant-sctask-card__assigned,\n.sn-assistant-sctask-card__date {\n  color: var(--sn-assistant-muted);\n  font-size: 9.5px;\n}\n\n.sn-assistant-sctask-card__date {\n  grid-column: 2;\n  font-variant-numeric: tabular-nums;\n}\n\n@media (max-width: 560px) {\n  .sn-assistant-sctask-card {\n    grid-template-columns: 1fr;\n  }\n\n  .sn-assistant-sctask-card__meta {\n    grid-template-columns: auto 1fr auto;\n    justify-items: start;\n  }\n\n  .sn-assistant-sctask-card__date {\n    grid-column: auto;\n  }\n\n  .sn-assistant-ritm-group__summary {\n    display: none;\n  }\n}';
 
   // Assistant/ui/styles/findCi.css
-  var findCi_default = '/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   FIND CI PANEL\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-panel--find-ci {\n  width: 340px;\n}\n\n.sn-ep[data-ep-view="user-info"] .sn-assistant-panel--user-info,\n.sn-ep[data-ep-view="find-ci"] .sn-assistant-panel--find-ci {\n  width: 520px;\n  max-width: calc(100vw - 24px);\n}\n\n.sn-assistant-ci-list {\n  display: flex;\n  flex-direction: column;\n  overflow-y: auto;\n  max-height: min(55vh, 400px);\n}\n\n.sn-assistant-ci-item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 9px 12px;\n  border-bottom: 1px solid var(--sn-assistant-border);\n  transition: background 120ms ease;\n}\n\n.sn-assistant-ci-item:last-child {\n  border-bottom: none;\n}\n\n.sn-assistant-ci-item--corp {\n  background: var(--sn-assistant-accent-soft);\n}\n\n.sn-assistant-ci-item--corp:hover {\n  background: rgba(37, 99, 235, 0.14);\n}\n\n.sn-assistant-ci-item:not(.sn-assistant-ci-item--corp):hover {\n  background: var(--sn-assistant-surface);\n}\n\n.sn-assistant-ci-item__info {\n  flex: 1;\n  min-width: 0;\n  cursor: pointer;\n  border-radius: 6px;\n  padding: 2px 4px;\n  margin: -2px -4px;\n  transition: background 100ms ease;\n}\n\n.sn-assistant-ci-item__info:hover {\n  background: var(--sn-assistant-border);\n}\n\n.sn-assistant-ci-item__name {\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--sn-assistant-ink);\n  word-break: break-all;\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  flex-wrap: wrap;\n}\n\n.sn-assistant-ci-item__corp-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 5px;\n  border-radius: 4px;\n  font-size: 9px;\n  font-weight: 800;\n  letter-spacing: 0.05em;\n  text-transform: uppercase;\n  background: var(--sn-assistant-accent);\n  color: #fff;\n  flex-shrink: 0;\n}\n\n.sn-assistant-ci-item__meta {\n  font-size: 10px;\n  color: var(--sn-assistant-muted);\n  margin-top: 2px;\n}\n\n.sn-assistant-ci-item__copy {\n  flex-shrink: 0;\n  font-size: 10px;\n  padding: 3px 8px;\n  height: auto;\n  min-width: 48px;\n}\n\n.sn-assistant-ci-item__pdf {\n  border-color: color-mix(in srgb, var(--sn-assistant-accent) 40%, var(--sn-assistant-border));\n  color: color-mix(in srgb, var(--sn-assistant-accent) 72%, #111);\n  font-weight: 700;\n}\n\n.sn-assistant-ci-item__pdf:hover {\n  background: color-mix(in srgb, var(--sn-assistant-accent) 10%, #fff);\n}\n\n/* Best match highlight wrapper */\n.sn-assistant-ci-best {\n  background: var(--sn-assistant-accent-soft);\n  border-bottom: 2px solid var(--sn-assistant-accent);\n}\n\n.sn-assistant-ci-best .sn-assistant-ci-item {\n  border-bottom: none;\n}\n\n/* CI action button group */\n.sn-assistant-ci-item__actions {\n  display: flex;\n  flex-direction: row;\n  align-items: center;\n  gap: 4px;\n  flex-shrink: 0;\n}\n\n/* Collapsible CI group sections */\n.sn-assistant-ci-section {\n  border-top: 1px solid var(--sn-assistant-border);\n}\n\n.sn-assistant-ci-section__summary {\n  cursor: pointer;\n  font-size: 10px;\n  font-weight: 700;\n  color: var(--sn-assistant-muted);\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  padding: 8px 12px;\n  list-style: none;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  user-select: none;\n  transition: background 100ms ease;\n}\n\n.sn-assistant-ci-section__summary::-webkit-details-marker {\n  display: none;\n}\n\n.sn-assistant-ci-section__summary::after {\n  content: "\u203A";\n  font-size: 16px;\n  font-weight: 400;\n  line-height: 1;\n  transition: transform 180ms ease;\n  opacity: 0.6;\n}\n\n.sn-assistant-ci-section[open] > .sn-assistant-ci-section__summary::after {\n  transform: rotate(90deg);\n}\n\n.sn-assistant-ci-section__summary:hover {\n  background: var(--sn-assistant-surface);\n}\n\n.sn-assistant-ci-section__body {\n  padding-top: 2px;\n}\n\n/* Copied badge variant */\n.sn-assistant-ci-item__corp-badge--copied {\n  background: rgba(5, 150, 105, 0.12);\n  color: #059669;\n}\n';
+  var findCi_default = '/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   FIND CI PANEL\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-panel--find-ci {\n  width: 340px;\n  max-width: calc(100vw - 24px);\n}\n\n.sn-ep[data-ep-view="user-info"] .sn-assistant-panel--user-info,\n.sn-ep[data-ep-view="find-ci"] .sn-assistant-panel--find-ci {\n  width: 520px;\n  max-width: calc(100vw - 24px);\n}\n\n.sn-assistant-ci-list {\n  display: flex;\n  flex-direction: column;\n  overflow-y: auto;\n  max-height: min(55vh, 400px);\n}\n\n.sn-assistant-ci-item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 9px 12px;\n  border-bottom: 1px solid var(--sn-assistant-border);\n  transition: background 120ms ease;\n}\n\n.sn-assistant-ci-item:last-child {\n  border-bottom: none;\n}\n\n.sn-assistant-ci-item--corp {\n  background: var(--sn-assistant-accent-soft);\n}\n\n.sn-assistant-ci-item--corp:hover {\n  background: rgba(37, 99, 235, 0.14);\n}\n\n.sn-assistant-ci-item:not(.sn-assistant-ci-item--corp):hover {\n  background: var(--sn-assistant-surface);\n}\n\n.sn-assistant-ci-item__info {\n  flex: 1;\n  min-width: 0;\n  cursor: pointer;\n  border-radius: 6px;\n  padding: 2px 4px;\n  margin: -2px -4px;\n  transition: background 100ms ease;\n}\n\n.sn-assistant-ci-item__info:hover {\n  background: var(--sn-assistant-border);\n}\n\n.sn-assistant-ci-item__name {\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--sn-assistant-ink);\n  word-break: break-all;\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  flex-wrap: wrap;\n}\n\n.sn-assistant-ci-item__corp-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 5px;\n  border-radius: 4px;\n  font-size: 9px;\n  font-weight: 800;\n  letter-spacing: 0.05em;\n  text-transform: uppercase;\n  background: var(--sn-assistant-accent);\n  color: #fff;\n  flex-shrink: 0;\n}\n\n.sn-assistant-ci-item__meta {\n  font-size: 10px;\n  color: var(--sn-assistant-muted);\n  margin-top: 2px;\n}\n\n.sn-assistant-ci-item__copy {\n  flex-shrink: 0;\n  font-size: 10px;\n  padding: 3px 8px;\n  height: auto;\n  min-width: 48px;\n}\n\n.sn-assistant-ci-item__pdf {\n  border-color: color-mix(in srgb, var(--sn-assistant-accent) 40%, var(--sn-assistant-border));\n  color: color-mix(in srgb, var(--sn-assistant-accent) 72%, #111);\n  font-weight: 700;\n}\n\n.sn-assistant-ci-item__pdf:hover {\n  background: color-mix(in srgb, var(--sn-assistant-accent) 10%, #fff);\n}\n\n/* Best match highlight wrapper */\n.sn-assistant-ci-best {\n  background: var(--sn-assistant-accent-soft);\n  border-bottom: 2px solid var(--sn-assistant-accent);\n}\n\n.sn-assistant-ci-best .sn-assistant-ci-item {\n  border-bottom: none;\n}\n\n/* CI action button group */\n.sn-assistant-ci-item__actions {\n  display: flex;\n  flex-direction: row;\n  align-items: center;\n  gap: 4px;\n  flex-shrink: 0;\n}\n\n/* Collapsible CI group sections */\n.sn-assistant-ci-section {\n  border-top: 1px solid var(--sn-assistant-border);\n}\n\n.sn-assistant-ci-section__summary {\n  cursor: pointer;\n  font-size: 10px;\n  font-weight: 700;\n  color: var(--sn-assistant-muted);\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  padding: 8px 12px;\n  list-style: none;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  user-select: none;\n  transition: background 100ms ease;\n}\n\n.sn-assistant-ci-section__summary::-webkit-details-marker {\n  display: none;\n}\n\n.sn-assistant-ci-section__summary::after {\n  content: "\u203A";\n  font-size: 16px;\n  font-weight: 400;\n  line-height: 1;\n  transition: transform 180ms ease;\n  opacity: 0.6;\n}\n\n.sn-assistant-ci-section[open] > .sn-assistant-ci-section__summary::after {\n  transform: rotate(90deg);\n}\n\n.sn-assistant-ci-section__summary:hover {\n  background: var(--sn-assistant-surface);\n}\n\n.sn-assistant-ci-section__body {\n  padding-top: 2px;\n}\n\n/* Copied badge variant */\n.sn-assistant-ci-item__corp-badge--copied {\n  background: rgba(5, 150, 105, 0.12);\n  color: #059669;\n}\n';
 
   // Assistant/ui/styles/workNotes-apply.css
   var workNotes_apply_default = "/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   WORK NOTES \u2014 APPLY HINT\n   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.sn-assistant-worknotes__apply-hint {\n  font-size: 10px;\n  font-weight: 500;\n  text-transform: none;\n  letter-spacing: 0;\n  color: var(--sn-assistant-muted);\n  opacity: 0.5;\n}\n\n/* \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n   SNAP POSITIONS \u2014 9-point grid for the edge panel\n   \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 */\n";
@@ -42144,7 +43359,7 @@ ${text3}` : text3;
   // entry.js
   var EMAILSBOTS_BUILD = Object.freeze({
     branch: "main",
-    commit: "07a4c506+",
+    commit: "b3a5e6f",
     label: "smart-template-routing"
   });
   try {
