@@ -10251,6 +10251,66 @@ ${configurationItemLine}`,
       ],
       notes: "Use only after documented first and second warnings and seven days of contact attempts. Never close automatically. Manual selection only: no automatic recommendation on ticket creation.",
       lastModified: "2026-12-07T00:00:00.000Z"
+    },
+    {
+      id: "equipment_ready_for_collection",
+      title: "Equipment Ready for Collection \u2013 Logistics",
+      type: "email",
+      category: "logistics",
+      priority: 75,
+      enabled: true,
+      record_type: "SCTASK",
+      keywords: {
+        short_desc: "equipment collection",
+        description: "equipment ready for collection"
+      },
+      exclusions: [
+        "delivery",
+        "new equipment"
+      ],
+      subject: "Equipment Ready for Collection \u2013 {{equipment_asset_tag}}",
+      body: "Dear Logistics Team,\n\nThe equipment {{equipment_asset_tag}} has been located and is ready for collection.\n\nThe device is currently placed next to {{requested_for}}'s desk at {{location}}.\n\nPlease proceed with the recovery of the equipment.\n\nThank you for your assistance.\n\nKind regards,\n{{agent_name}}",
+      work_note: "",
+      close_note: "",
+      event_title: "",
+      event_desc: "",
+      pdf_block: "",
+      placeholders: [
+        "equipment_asset_tag",
+        "requested_for",
+        "location",
+        "agent_name"
+      ],
+      notes: "Use only after confirming equipment asset, desk owner and physical location. Draft only; do not automatically send or close ticket.",
+      lastModified: "2026-11-09T00:00:00.000Z"
+    },
+    {
+      id: "worknote_equipment_ready_collection",
+      title: "Work Note \u2013 Equipment Ready for Collection",
+      type: "work_note",
+      category: "worknote",
+      priority: 75,
+      enabled: true,
+      record_type: "SCTASK",
+      keywords: {
+        short_desc: "equipment collection",
+        description: "equipment ready for collection"
+      },
+      exclusions: [],
+      subject: "",
+      body: "",
+      work_note: "The equipment ({{equipment_asset_tag}}) has been located and is ready for collection.\n\nThe device is placed next to {{requested_for}}'s desk at {{location}}.\n\nThe equipment is ready for recovery by Logistics.\n\nStatus: Awaiting collection by Logistics.",
+      close_note: "",
+      event_title: "",
+      event_desc: "",
+      pdf_block: "",
+      placeholders: [
+        "equipment_asset_tag",
+        "requested_for",
+        "location"
+      ],
+      notes: "Do not assert that Logistics has been notified unless sending is independently confirmed. Keep ticket open pending collection.",
+      lastModified: "2026-11-09T00:00:00.000Z"
     }
   ];
 
@@ -43373,7 +43433,7 @@ ${text3}` : text3;
   // entry.js
   var EMAILSBOTS_BUILD = Object.freeze({
     branch: "main",
-    commit: "8924b43",
+    commit: "82ba4ff",
     label: "smart-template-routing"
   });
   try {
