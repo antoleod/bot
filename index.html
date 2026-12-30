@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bot: an assistant inside ServiceNow | Oryxen Labs</title>
+<meta name="description" content="Bot adds a sidebar to ServiceNow tickets for drafting emails, writing work notes, setting reminders and filling PDF forms.">
+<link rel="canonical" href="https://oryxen.cloud/bot/">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<script>(function(){var t;try{t=localStorage.getItem('oryxen-theme')}catch(e){}if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme:light)').matches?'light':'dark';document.documentElement.dataset.theme=t})()</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@700&display=swap">
+<style>
+:root{--bg:#06060b;--surface:#111119;--text:#f2f2f8;--soft:rgba(242,242,248,.72);--line:rgba(255,255,255,.14);--brand:#a78bfa;color-scheme:dark}
+[data-theme=light]{--bg:#f7f7f5;--surface:#fff;--text:#0c0c13;--soft:rgba(12,12,19,.7);--line:rgba(0,0,0,.14);--brand:#6d28d9;color-scheme:light}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:400 1.0625rem/1.6 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--brand);outline-offset:3px}
+.wrap{width:min(100% - 2.5rem,68rem);margin-inline:auto}
+.top{border-bottom:1px solid var(--line)}
+.top .wrap,footer .wrap{display:flex;align-items:center;justify-content:space-between;gap:1rem;min-height:64px}
+.logo{display:flex;align-items:center;gap:.6rem;font:700 1.05rem 'JetBrains Mono',monospace;text-decoration:none}
+.logo b{color:var(--brand)}
+.hero{display:grid;grid-template-columns:1.1fr 1fr;gap:4rem;align-items:center;padding-block:clamp(3.5rem,9vw,7rem)}
+h1{font-size:clamp(2.4rem,5.2vw,3.9rem);line-height:1.06;letter-spacing:-.04em;text-wrap:balance}
+.lead{font-size:1.2rem;color:var(--soft);margin:1.5rem 0 2rem;max-width:34rem}
+.btn{display:inline-block;background:#6d28d9;color:#fff;font-weight:600;text-decoration:none;padding:.85rem 1.5rem;border-radius:8px}
+.btn:hover{background:#5b21b6}
+.small{color:var(--soft);font-size:.95rem;margin-top:1rem}
+.ticket{background:var(--surface);border:1px solid var(--line);border-radius:14px;display:grid;grid-template-columns:1fr 9.5rem;overflow:hidden;min-height:21rem}
+.form{padding:1.5rem;display:grid;gap:1.1rem;align-content:start}
+.form i{display:block;height:.6rem;border-radius:3px;background:var(--line)}
+.form i+i{height:2.1rem;margin-top:.5rem;background:none;border:1px solid var(--line)}
+.form div:last-child i+i{height:5rem}
+.side{background:#6d28d9;color:#fff;padding:1.25rem 1rem;font-size:.9rem;font-weight:600;list-style:none;display:grid;align-content:start;gap:.5rem}
+.side li{padding:.5rem .7rem;border-radius:6px;background:rgba(255,255,255,.14)}
+.does{border-top:1px solid var(--line);padding-block:clamp(3rem,7vw,5.5rem)}
+h2{font-size:clamp(1.7rem,3vw,2.3rem);letter-spacing:-.03em;line-height:1.15;margin-bottom:2rem}
+dl{display:grid;grid-template-columns:repeat(2,1fr);gap:1.75rem 4rem}
+dt{font-weight:600;font-size:1.125rem}
+dd{color:var(--soft)}
+footer{border-top:1px solid var(--line);color:var(--soft);font-size:.9375rem}
+@media(max-width:800px){.hero{grid-template-columns:1fr;gap:3rem}dl{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="/" aria-label="Oryxen Labs home"><img src="/icon.svg" alt="" width="26" height="26"><span><b>ORYXEN</b> / Labs</span></a>
+  <a href="/#products">Our products</a>
+</div></header>
+<main>
+  <section class="wrap hero">
+    <div>
+      <h1>Bot works inside your ServiceNow tickets.</h1>
+      <p class="lead">It adds a sidebar to the ticket you have open and uses its details to prepare the emails, notes and forms you would otherwise type by hand.</p>
+      <a class="btn" href="mailto:jdioses@outlook.be?subject=Access%20to%20Bot&amp;body=I%20would%20like%20to%20try%20Bot.%0A%0AHow%20we%20use%20ServiceNow%3A%20">Ask for access</a>
+      <p class="small">Opens your email app. Access is by request, because each ServiceNow setup is different.</p>
+    </div>
+    <div class="ticket" aria-hidden="true">
+      <div class="form"><div><i style="width:35%"></i><i></i></div><div><i style="width:50%"></i><i></i></div><div><i style="width:40%"></i><i></i></div></div>
+      <ul class="side"><li>Draft</li><li>Reminder</li><li>Work notes</li><li>User tickets</li><li>Calendar</li><li>Export PDF</li></ul>
+    </div>
+  </section>
+  <section class="does"><div class="wrap">
+    <h2>What it does</h2>
+    <dl>
+      <div><dt>Email drafts</dt><dd>Picks a template that fits the ticket and fills it in. You review it before sending.</dd></div>
+      <div><dt>Reminders</dt><dd>Prepares the follow-up message for a user who has not replied.</dd></div>
+      <div><dt>Work notes</dt><dd>Writes notes from templates straight into the ticket.</dd></div>
+      <div><dt>User tickets</dt><dd>Shows the other tickets from the same person.</dd></div>
+      <div><dt>Calendar</dt><dd>Creates an appointment, or a calendar file you can import.</dd></div>
+      <div><dt>PDF forms</dt><dd>Fills in forms, such as an equipment return, with the ticket data.</dd></div>
+    </dl>
+  </div></section>
+</main>
+<footer><div class="wrap"><span>© 2026 Oryxen Labs, Belgium</span><a href="/privacy.html">Privacy policy</a></div></footer>
+</body>
+</html>
